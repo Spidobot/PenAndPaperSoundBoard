@@ -49,6 +49,7 @@ public final class Advance {
         try { db.exec("ALTER TABLE award ADD COLUMN geld TEXT"); } catch (RuntimeException alreadyThere) { } // {"Dukat":1,"Silbertaler":5,…}
         db.exec("CREATE TABLE IF NOT EXISTS se(id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, target TEXT, granted TEXT, used TEXT)");
         db.exec("CREATE TABLE IF NOT EXISTS steig(id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, kind TEXT, target TEXT, von INTEGER, nach INTEGER, cost INTEGER, se INTEGER, at TEXT)");
+        try { db.exec("ALTER TABLE steig ADD COLUMN seite TEXT"); } catch (Exception ignored) { } // AT/PA bei Nahkampftalenten
         try { db.exec("ALTER TABLE approval_item ADD COLUMN payload TEXT"); } catch (RuntimeException alreadyThere) { }
     }
 
@@ -119,6 +120,9 @@ public final class Advance {
             for (String k : probe.replaceAll("[()\\s]", "").split("/")) max = Math.max(max, eigVal.getOrDefault(SHORT.getOrDefault(k, ""), 0));
             Map<String, Object> m = new LinkedHashMap<>(Map.of("name", n, "value", v, "probe", probe.trim()));
             if (max > 0) m.put("max", max + 3); // DSA 4.1: höchster Probenwert + 3
+            Element kw = kampfwert(held, n);
+            if (kw != null) { int[] b = basis(eigVal); int at = Heroes.num(Heroes.attr(Heroes.first(kw, "attacke"), "value")), pa = Heroes.num(Heroes.attr(Heroes.first(kw, "parade"), "value"));
+                m.put("kampf", Map.of("at", at, "pa", pa, "atV", at - b[0], "paV", pa - b[1])); }
             tal.add(m);
         }
         Map<String, String> cols = columns(file, tal.stream().map(t -> (String) t.get("name")).toList());
@@ -171,12 +175,30 @@ public final class Advance {
     // ------------------------------------------------------------------ Steigern
 
     /** Eine Stufe steigern. force = Meister hat freigegeben (Grenze ignorieren). */
-    synchronized Map<String, Object> steigern(String file, String kind, String target, boolean useSe, boolean force, Object account) throws Exception {
-        return steigern(file, kind, target, useSe, force, account, null);
+    synchronized Map<String, Object> steigern(String file, String kind, String target, boolean useSe, boolean force, Object account, String seite) throws Exception {
+        return steigern(file, kind, target, useSe, force, account, null, seite);
+    }
+
+    /** Kampfwerte-Element eines Nahkampftalents (AT/PA), sonst null (Fernkampf und andere Talente). */
+    static Element kampfwert(Element held, String talent) {
+        for (Element k : Heroes.all(held, "kampfwerte")) if (k.getAttribute("name").equals(talent)) return k;
+        return null;
+    }
+
+    /** AT-/PA-Basis nach WdS: (MU+GE+KK)/5 bzw. (IN+GE+KK)/5, kaufmännisch gerundet (Werte inkl. Modifikatoren). */
+    static int[] basis(Map<String, Integer> e) {
+        int mu = e.getOrDefault("Mut", 0), in = e.getOrDefault("Intuition", 0), ge = e.getOrDefault("Gewandtheit", 0), kk = e.getOrDefault("Körperkraft", 0);
+        return new int[]{(int) Math.round((mu + ge + kk) / 5.0), (int) Math.round((in + ge + kk) / 5.0)};
+    }
+
+    static Map<String, Integer> eigWerte(Element held) {
+        Map<String, Integer> m = new HashMap<>();
+        for (Element e : Heroes.all(held, "eigenschaft")) m.put(e.getAttribute("name"), Heroes.num(e.getAttribute("value")) + Heroes.num(e.getAttribute("mod")));
+        return m;
     }
 
     /** erwartet = Zielwert laut Anfrage; passt er nicht mehr (Wert schon erreicht), ist die Anfrage überholt. */
-    synchronized Map<String, Object> steigern(String file, String kind, String target, boolean useSe, boolean force, Object account, Integer erwartet) throws Exception {
+    synchronized Map<String, Object> steigern(String file, String kind, String target, boolean useSe, boolean force, Object account, Integer erwartet, String seite) throws Exception {
         Document d = read(file);
         Element held = (Element) d.getElementsByTagName("held").item(0);
         Element el = null;
@@ -198,6 +220,18 @@ public final class Advance {
             col = column(file, target);
         }
         if (erwartet != null && nach != erwartet) throw new IllegalStateException("überholt, " + target + " steht schon auf " + von);
+        // Nahkampftalent: der neue Punkt geht auf AT oder PA, Verteilung höchstens 5 auseinander (WdS)
+        Element kw = tag.equals("talent") ? kampfwert(held, target) : null;
+        if (kw != null) {
+            seite = seite == null ? "" : seite.toUpperCase();
+            if (!seite.equals("AT") && !seite.equals("PA")) throw new IllegalArgumentException(target + " ist ein Nahkampftalent: Bitte wählen, ob der Punkt auf AT oder PA geht.");
+            int[] b = basis(eigWerte(held));
+            int atV = Heroes.num(Heroes.attr(Heroes.first(kw, "attacke"), "value")) - b[0], paV = Heroes.num(Heroes.attr(Heroes.first(kw, "parade"), "value")) - b[1];
+            int na = atV + (seite.equals("AT") ? 1 : 0), np = paV + (seite.equals("PA") ? 1 : 0);
+            if (Math.abs(na - np) > 5)
+                throw new IllegalArgumentException(target + ": Auf AT liegen " + atV + ", auf PA " + paV + " Punkte. Mit +1 auf " + seite + " lägen sie " + Math.abs(na - np)
+                        + " auseinander, erlaubt sind höchstens 5 (WdS). Den Punkt auf " + (seite.equals("AT") ? "PA" : "AT") + " legen.");
+        } else seite = null;
         if (nach > max) throw new IllegalArgumentException(target + " ist schon am Maximum (" + max + ")");
         Long seId = null;
         if (useSe) {
@@ -219,21 +253,24 @@ public final class Advance {
             // Freigabe anfragen statt steigern
             var acc = accounts.get(((Number) account).longValue());
             long aid = db.exec("INSERT INTO approval(hero,player,created,account,file) VALUES(?,?,?,?,?)", st.get("name"), acc.get("name"), App.now(), account, file);
-            String text = target + " von " + von + " auf " + nach + " (" + (schon + 1) + ". Steigerung seit dem letzten Aussenden, " + cost + " AP" + (useSe ? ", mit SE" : "") + ")";
-            String payload = App.JSON.writeValueAsString(Map.of("file", file, "kind", kind, "target", target, "se", useSe, "account", account, "nach", nach));
+            String text = target + " von " + von + " auf " + nach + (seite != null ? ", +1 " + seite : "") + " (" + (schon + 1) + ". Steigerung seit dem letzten Aussenden, " + cost + " AP" + (useSe ? ", mit SE" : "") + ")";
+            Map<String, Object> pl = new HashMap<>(Map.of("file", file, "kind", kind, "target", target, "se", useSe, "account", account, "nach", nach));
+            if (seite != null) pl.put("seite", seite);
+            String payload = App.JSON.writeValueAsString(pl);
             db.exec("INSERT INTO approval_item(approval,kind,text,status,comment,payload) VALUES(?,?,?,?,?,?)", aid, "STEIG", text, "offen", "", payload);
             mail.notifyMeister("Steigerung braucht Freigabe: " + st.get("name"), acc.get("name") + " möchte steigern: " + text + "\n\nGrenze laut Konfiguration: " + limit + "x.\nFreigeben unter „Freigaben“.");
             return Map.of("pending", true, "text", text);
         }
 
         el.setAttribute("value", String.valueOf(nach));
+        if (kw != null) { Element x = Heroes.first(kw, seite.equals("AT") ? "attacke" : "parade"); x.setAttribute("value", String.valueOf(Heroes.num(x.getAttribute("value")) + 1)); }
         if (tag.equals("eigenschaft") && el.hasAttribute("startwert") && Heroes.num(el.getAttribute("startwert")) > nach) el.setAttribute("startwert", String.valueOf(nach));
         setFreieAp(d, held, frei - cost);
         ereignis(d, held, tag.equals("eigenschaft") ? "EIGENSCHAFTEN" : "TALENT", target + ": " + (tag.equals("eigenschaft") ? nach + Heroes.num(el.getAttribute("mod")) : nach),
-                von, nach, cost + " AP" + (useSe ? " (Spezielle Erfahrung)" : ""));
+                von, nach, cost + " AP" + (useSe ? " (Spezielle Erfahrung)" : "") + (seite != null ? ", +1 " + seite : ""));
         write(file, d);
         if (seId != null) db.exec("UPDATE se SET used=? WHERE id=?", App.now(), seId);
-        db.exec("INSERT INTO steig(file,kind,target,von,nach,cost,se,at) VALUES(?,?,?,?,?,?,?,?)", file, kind, target, von, nach, cost, useSe ? 1 : 0, App.now());
+        db.exec("INSERT INTO steig(file,kind,target,von,nach,cost,se,at,seite) VALUES(?,?,?,?,?,?,?,?,?)", file, kind, target, von, nach, cost, useSe ? 1 : 0, App.now(), seite);
         return Map.of("ok", true, "cost", cost);
     }
 
@@ -252,6 +289,8 @@ public final class Advance {
         if (el == null || Heroes.num(el.getAttribute("value")) != nach)
             throw new IllegalStateException(target + " hat sich inzwischen geändert (z. B. vom Meister), Zurücknehmen geht hier nicht mehr.");
         el.setAttribute("value", String.valueOf(von));
+        Element kwz = s.get("seite") != null ? kampfwert(held, target) : null;
+        if (kwz != null) { Element x = Heroes.first(kwz, "AT".equals(s.get("seite")) ? "attacke" : "parade"); x.setAttribute("value", String.valueOf(Heroes.num(x.getAttribute("value")) - 1)); }
         int frei = Heroes.num(Heroes.attr(Heroes.first(held, "freieabenteuerpunkte"), "value"));
         setFreieAp(d, held, frei + cost);
         ereignis(d, held, tag.equals("eigenschaft") ? "EIGENSCHAFTEN" : "TALENT", target + ": zurückgenommen", nach, von, "-" + cost + " AP (Rücknahme)");
@@ -472,10 +511,21 @@ public final class Advance {
                 String kind = App.str(sp.get("kind")), target = App.str(sp.get("target"));
                 int n = sp.get("n") instanceof Number x ? Math.min(x.intValue(), 30) : 0;
                 if (!List.of("talent", "eigenschaft").contains(kind)) continue;
+                int atRest = sp.get("at") instanceof Number x ? Math.max(0, Math.min(n, x.intValue())) : -1, paRest = atRest < 0 ? -1 : n - atRest;
                 for (int i = 0; i < n; i++) {
                     boolean se = kind.equals("talent") && !db.query("SELECT 1 FROM se WHERE file=? AND target=? AND used IS NULL", file, target).isEmpty();
+                    String seite = null;
+                    if (atRest >= 0) {
+                        Element h = (Element) read(file).getElementsByTagName("held").item(0), kw = kampfwert(h, target);
+                        if (kw != null) {
+                            int[] b = basis(eigWerte(h));
+                            int atV = Heroes.num(Heroes.attr(Heroes.first(kw, "attacke"), "value")) - b[0], paV = Heroes.num(Heroes.attr(Heroes.first(kw, "parade"), "value")) - b[1];
+                            seite = atRest == 0 ? "PA" : paRest == 0 ? "AT" : atV <= paV ? "AT" : "PA";
+                            if (seite.equals("AT")) atRest--; else paRest--;
+                        }
+                    }
                     try {
-                        Map<String, Object> res = steigern(file, kind, target, se, false, accounts.current(ctx).get("id"));
+                        Map<String, Object> res = steigern(file, kind, target, se, false, accounts.current(ctx).get("id"), seite);
                         if (Boolean.TRUE.equals(res.get("pending"))) { anfragen.add(App.str(res.get("text"))); break; }
                         ap += ((Number) res.get("cost")).intValue();
                         ok.add(target + (se ? " (mit SE)" : ""));
@@ -491,7 +541,7 @@ public final class Advance {
             Map<?, ?> b = ctx.bodyAsClass(Map.class);
             String kind = App.str(b.get("kind"));
             if (!List.of("talent", "eigenschaft").contains(kind)) throw new IllegalArgumentException("Unbekannte Art der Steigerung. Bitte Seite neu laden.");
-            ctx.json(steigern(file, kind, App.str(b.get("target")), Boolean.TRUE.equals(b.get("se")), false, accounts.current(ctx).get("id")));
+            ctx.json(steigern(file, kind, App.str(b.get("target")), Boolean.TRUE.equals(b.get("se")), false, accounts.current(ctx).get("id"), b.get("seite") == null ? null : App.str(b.get("seite"))));
         });
     }
 
@@ -501,7 +551,7 @@ public final class Advance {
             Map<?, ?> p = App.JSON.readValue(payload, Map.class);
             Integer nach = p.get("nach") instanceof Number n ? n.intValue() : null;
             if (nach == null) { var m = java.util.regex.Pattern.compile(" auf (-?\\d+)").matcher(text == null ? "" : text); if (m.find()) nach = Integer.parseInt(m.group(1)); } // ältere Anfragen
-            var r = steigern(App.str(p.get("file")), App.str(p.get("kind")), App.str(p.get("target")), Boolean.TRUE.equals(p.get("se")), true, p.get("account"), nach);
+            var r = steigern(App.str(p.get("file")), App.str(p.get("kind")), App.str(p.get("target")), Boolean.TRUE.equals(p.get("se")), true, p.get("account"), nach, p.get("seite") == null ? null : App.str(p.get("seite")));
             return "ausgeführt (" + r.get("cost") + " AP)";
         } catch (Exception e) { return "nicht ausgeführt: " + e.getMessage(); }
     }

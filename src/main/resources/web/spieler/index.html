@@ -477,6 +477,14 @@ function plusGrund(kind,name){const p=plan(kind,name),nx=p.steps[p.n],it=p.it;
   if(!nx.frei&&(p.offen||p.steps.slice(0,p.n).some(x=>!x.frei)))return p.offen?'wartet schon auf Freigabe':'weitere erst nach Freigabe';
   const rest=ADV.freieAp-cartSumme();if(nx.cost>rest)return `dir fehlen ${nx.cost-rest} AP`;
   return ''}
+/* Nahkampftalente: jeder Punkt geht auf AT oder PA (höchstens 5 auseinander, WdS). cartAt = wie viele der vorgemerkten auf AT */
+let cartAt={};
+function atAnteil(it,n){const k=it.kampf;if(cartAt[it.name]==null){let a=0,atV=k.atV,paV=k.paV;for(let i=0;i<n;i++){if(atV<=paV){a++;atV++}else paV++}return a}return Math.max(0,Math.min(n,cartAt[it.name]))}
+function atpaHtml(it,n){const k=it.kampf;if(!n)return `<div class="small mut">AT ${k.at} / PA ${k.pa} (verteilt ${k.atV}/${k.paV})</div>`;
+  const a=atAnteil(it,n),atV=k.atV+a,paV=k.paV+n-a,bad=Math.abs(atV-paV)>5;
+  return `<div class="small">davon <button class="step" data-atpa="-1" data-t="${esc(it.name)}" aria-label="einen Punkt von AT auf PA"${a<=0?' disabled':''}>◂</button>
+    <b>AT +${a}</b> / <b>PA +${n-a}</b> <button class="step" data-atpa="1" data-t="${esc(it.name)}" aria-label="einen Punkt von PA auf AT"${a>=n?' disabled':''}>▸</button>
+    → AT ${k.at+a} / PA ${k.pa+n-a}${bad?` <span class="err">AT und PA liegen ${Math.abs(atV-paV)} Punkte auseinander, erlaubt sind 5</span>`:''}</div>`}
 function renderAdvance(){const s=ADV,frei=s.freieAp,sum=cartSumme(),rest=frei-sum;
   const keepY=scrollY,keepT=$('#mineSheet .tscroll')?$('#mineSheet .tscroll').scrollTop:0,focusQ=document.activeElement&&document.activeElement.id==='advq';
   const zeile=(kind,it)=>{const name=it.name,p=plan(kind,name),grund=plusGrund(kind,name),nx=p.steps[p.n];
@@ -485,7 +493,7 @@ function renderAdvance(){const s=ADV,frei=s.freieAp,sum=cartSumme(),rest=frei-su
     const plus=!grund?`<button class="step plus" data-cart="1" data-k="${kind}" data-t="${esc(name)}" aria-label="${esc(name)} vormerken: +1 für ${nx.cost} AP">+</button>`:'<span class="stepgap"></span>';
     const info=grund?`<span class="small mut">${esc(grund)}</span>`:`<span class="small">+1 kostet <b>${nx.cost} AP</b>${nx.se?' (mit SE)':''}${nx.frei?'':' · braucht Freigabe'}</span>`;
     return `<tr data-tn="${esc(name.toLowerCase())}" data-ok="${ok?1:0}"${p.n?' class="geplant"':''}><td>${esc(name)}</td>
-      <td class="nowrap">${minus}<b class="mono valbox${p.n?' up':''}">${shown}</b>${plus}</td><td>${info}${p.n?` <span class="pill ok">+${p.n} vorgemerkt</span>`:''}</td>
+      <td class="nowrap">${minus}<b class="mono valbox${p.n?' up':''}">${shown}</b>${plus}</td><td>${info}${p.n?` <span class="pill ok">+${p.n} vorgemerkt</span>`:''}${kind==='talent'&&it.kampf?atpaHtml(it,p.n):''}</td>
       ${kind==='talent'?`<td class="mono mut">${esc(it.probe)}</td><td class="mono mut">${esc(it.spalte||'')}</td>`:`<td class="mono mut">${it.max}</td>`}</tr>`};
   const any=s.eigenschaften.some(e=>!plusGrund('eigenschaft',e.name))||s.talente.some(t=>!plusGrund('talent',t.name));
   const items=Object.entries(cart).filter(([,n])=>n>0);
@@ -502,7 +510,7 @@ function renderAdvance(){const s=ADV,frei=s.freieAp,sum=cartSumme(),rest=frei-su
     <p class="small mut" id="advNone" hidden>Nichts, was du dir gerade leisten kannst.</p>
     <div id="bglBox">${bglHtml()}</div>
     <div class="cartbar"${items.length?'':' hidden'}><div><b>Zusammenfassung</b><ul class="small">${items.map(([name,n])=>{const kind=s.talente.some(x=>x.name===name)?'talent':'eigenschaft',p=plan(kind,name);
-        const st=p.steps.slice(0,n);return `<li>${esc(name)} ${p.base+(kind==='eigenschaft'?(p.it.value-p.it.base):0)} → ${p.base+n+(kind==='eigenschaft'?(p.it.value-p.it.base):0)}: ${st.map(x=>x.frei?x.cost+' AP'+(x.se?' (SE)':''):'Anfrage an den Meister').join(' + ')}</li>`}).join('')}</ul>
+        const st=p.steps.slice(0,n),ti=kind==='talent'&&p.it.kampf?` (AT +${atAnteil(p.it,n)}, PA +${n-atAnteil(p.it,n)})`:'';return `<li>${esc(name)}${ti} ${p.base+(kind==='eigenschaft'?(p.it.value-p.it.base):0)} → ${p.base+n+(kind==='eigenschaft'?(p.it.value-p.it.base):0)}: ${st.map(x=>x.frei?x.cost+' AP'+(x.se?' (SE)':''):'Anfrage an den Meister').join(' + ')}</li>`}).join('')}</ul>
       <div>Summe <b>${sum} AP</b>, danach frei: <b>${rest} AP</b></div></div>
       <div class="row"><button class="btn" id="cartClear">Verwerfen</button><button class="btn pri" id="cartOk">Bestätigen</button></div></div>`;
   filterAdv();window.scrollTo(0,keepY);const ts=$('#mineSheet .tscroll');if(ts)ts.scrollTop=keepT;if(focusQ){const q=$('#advq');q.focus();q.setSelectionRange(q.value.length,q.value.length)}}
@@ -511,11 +519,15 @@ function filterAdv(){let shown=0;$$('#mineSheet tr[data-ok]').forEach(r=>{const 
   const n=$('#advNone');if(n)n.hidden=!(advAfford&&!shown)}
 $('#mineSheet').addEventListener('change',e=>{if(e.target.id==='advAfford'){advAfford=e.target.checked;LS.set('hh-afford',advAfford);filterAdv()}});
 $('#mineSheet').addEventListener('click',async e=>{const c=e.target.closest('[data-cart]');
-  if(c){const n=(cart[c.dataset.t]||0)+(+c.dataset.cart);cart[c.dataset.t]=Math.max(0,n);renderAdvance();return}
-  if(e.target.id==='cartClear'){cart={};renderAdvance();return}
+  if(c){const n=(cart[c.dataset.t]||0)+(+c.dataset.cart);cart[c.dataset.t]=Math.max(0,n);delete cartAt[c.dataset.t];renderAdvance();return}
+  const ap=e.target.closest('[data-atpa]');if(ap){const it=ADV.talente.find(x=>x.name===ap.dataset.t),n=cart[it.name]||0;cartAt[it.name]=Math.max(0,Math.min(n,atAnteil(it,n)+(+ap.dataset.atpa)));renderAdvance();return}
+  if(e.target.id==='cartClear'){cart={};cartAt={};renderAdvance();return}
   if(e.target.id==='cartOk'){const b=e.target;b.disabled=true;b.textContent='…';
-    const schritte=Object.entries(cart).filter(([,n])=>n>0).map(([target,n])=>({target,n,kind:ADV.talente.some(x=>x.name===target)?'talent':'eigenschaft'}));
-    try{const r=await api('/api/myheroes/'+encodeURIComponent(advFile)+'/steigern-paket',{method:'POST',body:{schritte}});cart={};
+    const schritte=Object.entries(cart).filter(([,n])=>n>0).map(([target,n])=>{const it=ADV.talente.find(x=>x.name===target);
+      return {target,n,kind:it?'talent':'eigenschaft',...(it&&it.kampf?{at:atAnteil(it,n)}:{})}});
+    const zuWeit=schritte.filter(x=>x.at!=null).find(x=>{const k=ADV.talente.find(t=>t.name===x.target).kampf;return Math.abs((k.atV+x.at)-(k.paV+x.n-x.at))>5});
+    if(zuWeit){b.disabled=false;b.textContent='Bestätigen';return toastErr(zuWeit.target+': AT und PA lägen mehr als 5 Punkte auseinander (WdS). Mit ◂ ▸ anders verteilen.')}
+    try{const r=await api('/api/myheroes/'+encodeURIComponent(advFile)+'/steigern-paket',{method:'POST',body:{schritte}});cart={};cartAt={};
       const msg=[];if(r.ok.length)msg.push(`${r.ok.length} Steigerung(en) ausgeführt, ${r.ap} AP ausgegeben`);if(r.anfragen.length)msg.push(`an den Meister geschickt: ${r.anfragen.join('; ')}`);
       if(msg.length)toast(msg.join(' · '));if(r.fehler.length)toastErr('Nicht ausgeführt:\n'+r.fehler.join('\n'));openAdvance(advFile)}
     catch(x){toastErr(x.message);b.disabled=false;b.textContent='Bestätigen';if(x.status===404)heroGone()}}});
