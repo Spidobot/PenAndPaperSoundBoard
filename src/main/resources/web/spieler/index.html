@@ -300,7 +300,9 @@ function renderStep(){LS.set('hh-step-'+D.id,step);setTimeout(vorladenSchritt,0)
     ${ruleBox()}<div class="tw"><table class="vals zebra"><thead><tr><th>Eigenschaft</th><th>Wert</th><th>erlaubt</th></tr></thead><tbody>${S.eigenschaften.map(e=>`<tr><td>${esc(e.name)}</td><td><input type="number" data-eig="${esc(e.name)}" value="${e.value}" min="${e.min}" max="${e.max}"></td><td class="mono small mut">${e.min}–${e.max}</td></tr>`).join('')}</tbody></table></div>
     <p class="small mut">Werte inklusive Rassen- und Kulturmodifikatoren. Kosten rechnet die helden.jar.</p>`;
   if(step===1)b.innerHTML=`<h2>Vor- & Nachteile</h2>${ruleBox()}
-    <div class="tw"><table><tbody>${S.vorteile.map(v=>`<tr><td><b>${esc(v.name)}</b></td><td class="mono">${esc(v.value)}</td><td><button class="btn sm danger" data-vdel="${esc(v.name)}">Entfernen</button></td></tr>`).join('')||'<tr><td class="empty">Keine.</td></tr>'}</tbody></table></div>
+    <div class="tw"><table><tbody>${S.vorteile.map(v=>`<tr><td><b>${esc(v.name)}</b>${v.pflicht?' <span class="small mut">fest durch Rasse/Kultur/Profession</span>':''}</td>
+      <td>${v.value!==''&&/^-?\d+$/.test(v.value)?`<input type="number" class="vwert" data-vn="${esc(v.name)}" value="${esc(v.value)}" min="${esc(v.min||1)}" data-nostep style="width:70px" aria-label="Wert von ${esc(v.name)}">`:`<span class="mono">${esc(v.value)}</span>`}</td>
+      <td>${v.pflicht?'<span class="small mut">nicht entfernbar</span>':`<button class="btn sm danger" data-vdel="${esc(v.name)}">Entfernen</button>`}</td></tr>`).join('')||'<tr><td class="empty">Keine.</td></tr>'}</tbody></table></div>
     <div class="row" style="flex-wrap:nowrap"><input type="text" id="vname" list="vlist" placeholder="Vorteil oder Nachteil (aus den Listen unten anklicken)" aria-label="Vorteil oder Nachteil"><input type="text" id="vval" placeholder="Wert/Stufe, falls nötig" style="width:200px" aria-label="Wert"><button class="btn pri" id="vadd">Hinzufügen</button></div>
     <datalist id="vlist">${S.vorteileMoeglich.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
     <div class="grid2" style="margin-top:10px">
@@ -386,6 +388,9 @@ $('#stepbody').addEventListener('click',e=>{const b=e.target.closest('button');i
   if(b.id==='sadd'){const n=$('#sname').value.trim();if(!n)return toast('Sonderfertigkeit fehlt');const g=gesperrt([...S.sfMoeglich,...(S.sfGesperrt||[])],n);if(g)return toastErr(n+' geht noch nicht. Fehlt: '+g.fehlt.join(' · '));edit([{op:'sf+',name:n,kostenart:$('#skart').value}])}
   if(b.dataset.sdel)edit([{op:'sf-',name:b.dataset.sdel}]);
   if(b.id==='tadd'){const n=$('#tname').value.trim();if(!n)return toast('Talent fehlt');edit([{op:'talent',name:n,value:0}],n+' aktiviert')}});
+/* Wert eines Vor-/Nachteils ändern (z. B. Neugier 7 -> 8); feste Werte aus Rasse/Kultur/Profession nur nach oben */
+document.addEventListener('change',e=>{const i=e.target.closest&&e.target.closest('.vwert');if(!i)return;const v=+i.value,min=+i.min||1;
+  if(!(v>=min)){i.value=i.defaultValue;return toastErr(i.dataset.vn+': mindestens '+min+'.')}edit([{op:'vorteilwert',name:i.dataset.vn,value:String(v)}],i.dataset.vn+' auf '+v)});
 
 /* ---------- Meine Helden ---------- */
 let mine=[];

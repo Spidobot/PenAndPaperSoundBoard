@@ -347,8 +347,18 @@ public final class Creation {
         for (Object o : ops == null ? List.of() : ops) {
             Map<?, ?> op = (Map<?, ?>) o;
             String kind = str(op.get("op")), name = str(op.get("name"));
-            if (kind.equals("vorteil+")) xml = addVorteil(xml, name, str(op.get("value")));
-            else if (kind.equals("vorteil-")) xml = removeVorteil(xml, name);
+            if (kind.equals("vorteilwert")) {
+                String min = pflicht(l, xml).getOrDefault(name, "");
+                if (!min.isEmpty() && Heroes.num(str(op.get("value"))) < Heroes.num(min))
+                    throw new IllegalArgumentException(name + " gibt Rasse, Kultur oder Profession mit " + min + " vor, weniger geht nicht.");
+            }
+            if (kind.equals("vorteil+") || kind.equals("vorteilwert")) xml = addVorteil(xml, name, str(op.get("value")));
+            else if (kind.equals("vorteil-")) {
+                Map<String, String> pf = pflicht(l, xml);
+                if (pf.containsKey(name)) throw new IllegalArgumentException(name + " gehört fest zu Rasse, Kultur oder Profession und lässt sich nicht entfernen."
+                        + (pf.get(name).isEmpty() ? "" : " Den Wert kannst du erhöhen (mindestens " + pf.get(name) + ")."));
+                xml = removeVorteil(xml, name);
+            }
             else if (kind.equals("talent")) xml = setTalent(xml, name, ((Number) op.get("value")).intValue());
         }
         Object hew = load(l, xml);
@@ -558,8 +568,12 @@ public final class Creation {
         s.put("eigenschaften", eig);
 
         List<Map<String, String>> vt = new ArrayList<>();
-        for (org.w3c.dom.Element v : Heroes.all(held, "vorteil")) if (v.getParentNode() != null && !"wertvorteile".equals(v.getParentNode().getNodeName()))
-            vt.add(Map.of("name", v.getAttribute("name"), "value", v.getAttribute("value")));
+        Map<String, String> pf = pflicht(l, draft);
+        for (org.w3c.dom.Element v : Heroes.all(held, "vorteil")) if (v.getParentNode() != null && !"wertvorteile".equals(v.getParentNode().getNodeName())) {
+            Map<String, String> m = new LinkedHashMap<>(Map.of("name", v.getAttribute("name"), "value", v.getAttribute("value")));
+            if (pf.containsKey(m.get("name"))) { m.put("pflicht", "1"); m.put("min", pf.get(m.get("name"))); }
+            vt.add(m);
+        }
         s.put("vorteile", vt);
         Object hv = call(hew, "getHswVorteile");
         Object kat = call(hv, "getMoegliche");
@@ -801,10 +815,35 @@ public final class Creation {
         return vt;
     }
 
+    /** Vor-/Nachteile, die Rasse, Kultur oder Profession fest vorgeben (Name -> Mindestwert oder ""): die helden.jar setzt sie
+     *  beim Einlesen von selbst wieder ein. Ermittelt, indem der Entwurf ohne eigene Vorteile eingelesen wird. */
+    private Map<String, String> pflicht(ClassLoader l, String xml) throws Exception {
+        var d = parse(xml);
+        org.w3c.dom.Element vt = vorteilListe(d);
+        for (org.w3c.dom.Element e : Heroes.all(vt, "vorteil")) vt.removeChild(e);
+        org.w3c.dom.Element held = (org.w3c.dom.Element) d.getElementsByTagName("held").item(0);
+        for (org.w3c.dom.Element w : Heroes.all(held, "wertvorteile")) while (w.getFirstChild() != null) w.removeChild(w.getFirstChild());
+        Object hew = load(l, serialize(d));
+        call(hew, "recalc");
+        Map<String, String> out = new LinkedHashMap<>();
+        var n = parse(save(l, hew));
+        for (org.w3c.dom.Element e : Heroes.all(vorteilListe(n), "vorteil")) out.put(e.getAttribute("name"), e.getAttribute("value"));
+        return out;
+    }
+
     private static String addVorteil(String xml, String name, String value) throws Exception {
         if (name.isBlank()) throw new IllegalArgumentException("Diesen Vor- oder Nachteil hat der Held nicht (mehr).");
         var d = parse(xml);
         org.w3c.dom.Element vt = vorteilListe(d);
+        org.w3c.dom.Element held = (org.w3c.dom.Element) d.getElementsByTagName("held").item(0);
+        for (org.w3c.dom.Element e : Heroes.all(vt, "vorteil"))
+            if (e.getAttribute("name").equals(name)) { // schon vorhanden: nur den Wert ändern (z. B. Neugier 7 -> 8)
+                if (value.isBlank()) throw new IllegalArgumentException(name + " hat der Held schon.");
+                e.setAttribute("value", value);
+                for (org.w3c.dom.Element w : Heroes.all(held, "vorteil"))
+                    if (w.getParentNode() != null && "wertvorteile".equals(w.getParentNode().getNodeName()) && name.equals(w.getAttribute("vorteil"))) w.setAttribute("value", value);
+                return serialize(d);
+            }
         org.w3c.dom.Element e = d.createElement("vorteil");
         e.setAttribute("name", name);
         if (!value.isBlank()) e.setAttribute("value", value);

@@ -21,6 +21,9 @@ Push auf `main` baut per GitHub Actions das Image auf ghcr.io.
 - Kennt die Jar keine Bedingung (`ungeprueft`): `Regeln.voraussetzungen` liest „Voraussetzungen:“ aus dem Regeltext und prüft Eigenschaften und kursive SF/Vorteile.
 - Waffen: `App.waffenPruefen` – Kampftechnik nicht erlernt → roter Hinweis mit ersatzweisen Fertigkeiten aus WdS.
 
+- Vor-/Nachteile: Wert änderbar (op vorteilwert, auch <wertvorteile> in erschaffungsdaten). Feste aus Rasse/Kultur/Profession (Creation.pflicht: Entwurf ohne eigene Vorteile einlesen, was die Jar wieder einsetzt) nicht entfernbar, Wert nur nach oben.
+- Steigern Nahkampftalente: Punkt auf AT oder PA (kampfwerte attacke/parade = Endwert), Verteilung höchstens 5 auseinander, Basis (MU+GE+KK)/5 bzw. (IN+GE+KK)/5; steig.seite für die Rücknahme.
+
 ## Begleiter (Begleiter.java)
 - Nur Vertraute (Held hat SF Vertrautenbindung, Begleiter wesensart Tier) haben eigene AP (WdZ S. 124): beim Aussenden automatisch ein Viertel der Helden-AP, Hexe kann AP übertragen (je 50 → Loyalität +1, max. 25). Steigern nach SKT-Spalte F, LE/AE/MR als Zukauf, max. 1,5 × Startwert (außer AE, Ritualkenntnis).
 - Werte stehen im Helden-XML (<Wesen>), Startwerte/AP/LO/RK in der DB. Vertrautenzauber und Meister-Tricks NUR in der DB (begleiter_kann): die helden.jar kennt sie nicht und verwirft sonst beim Einlesen den ganzen Begleiter.
