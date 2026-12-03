@@ -10,6 +10,8 @@ chown root:"$PGID" "$DATA_DIR/erschaffer"; chmod 711 "$DATA_DIR/erschaffer"
 for d in db helden home jar regeln; do [ -d "$DATA_DIR/$d" ] && chmod o-rwx "$DATA_DIR/$d"; done
 find "$DATA_DIR" -maxdepth 1 -type f -exec chmod o-rwx {} + 2>/dev/null
 chown root:"$PGID" $L; chmod 755 $L
+# Reste vom letzten Lauf (Container neu gestartet statt neu angelegt): sonst gelten alte Sitzungen als offen
+rm -f -- "${L:?}"/*/vnc /tmp/.X[0-9]*-lock /tmp/.X11-unix/X*
 rm -f -- "${L:?}/cmd"; mkfifo $L/cmd; chown root:"$PGID" $L/cmd; chmod 660 $L/cmd
 
 sitzung() { # läuft als eigener Hintergrundprozess, endet mit dem Dialog

@@ -18,5 +18,6 @@ if [ "$(id -u)" = "0" ]; then
   exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
     java -Djava.awt.headless=true -Duser.home=/data/home -jar /app/heldenhort.jar
 fi
-# schon als anderer Benutzer gestartet (z. B. --user): einfach so starten
+# schon als anderer Benutzer gestartet (z. B. --user): einfach so starten, dann ohne Erschaffungsdialog der helden.jar
+export OHNE_ROOT=1
 exec java -Djava.awt.headless=true -Duser.home=/data/home -jar /app/heldenhort.jar

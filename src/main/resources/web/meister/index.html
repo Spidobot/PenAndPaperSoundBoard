@@ -1106,11 +1106,11 @@ async function loadRegeln(){try{const r=await api('/api/regeltexte');
   $('#regelinfo').innerHTML=`<dl class="kv"><dt>Ordner</dt><dd class="mono">${esc(r.pfad)}</dd><dt>Dateien</dt><dd class="mono">${r.dateien.length?r.dateien.map(esc).join(', '):'keine'}</dd>
    <dt>Einträge</dt><dd>${r.anzahl}${Object.keys(r.proArt).length?' ('+Object.entries(r.proArt).map(([k,v])=>esc(k)+': '+v).join(', ')+')':''}</dd></dl>${r.fehler?`<p class="err">${esc(r.fehler)}</p>`:''}`}catch(e){toastErr(e.message)}}
 async function loadJar(){try{const j=await api('/api/jar');
-  $('#jarinfo').innerHTML=j.present?`<dl class="kv"><dt>Installiert</dt><dd class="mono">${esc(j.version||'?')}</dd>
+  $('#jarinfo').innerHTML=`<dl class="kv"><dt>Heldenhort gebaut</dt><dd class="mono">${esc(j.stand)}</dd><dt>Erstellung mit Jar-Oberfläche</dt><dd>${esc(j.fernbild)}</dd></dl>`+(j.present?`<dl class="kv"><dt>Installiert</dt><dd class="mono">${esc(j.version||'?')}</dd>
    <dt>Letzte Prüfung</dt><dd class="mono">${esc(j.lastCheck||'noch nie')}</dd>
    <dt>Ergebnis</dt><dd>${esc(j.lastResult||'–')}</dd></dl>
    <p class="small mut mono">Serverzeit: ${esc(j.serverTime)} · ${esc(j.timezone)}</p>`
-   :`<p class="err">helden.jar fehlt. Bitte per FTP nach <span class="mono">${esc(j.path)}</span> legen.</p>`}catch(e){toastErr(e.message)}}
+   :`<p class="err">helden.jar fehlt. Bitte per FTP nach <span class="mono">${esc(j.path)}</span> legen.</p>`)}catch(e){toastErr(e.message)}}
 // Speicherstand sichtbar: grün mit Uhrzeit, gelb bei ungespeicherten Änderungen, rot bei Fehler
 function saveSt(cls,txt){const s=$('#savest');s.className='savest '+cls;s.textContent=txt}
 $('#cfg').addEventListener('input',()=>saveSt('dirty','● Ungespeicherte Änderungen'));$('#cfg').addEventListener('change',()=>saveSt('dirty','● Ungespeicherte Änderungen'));

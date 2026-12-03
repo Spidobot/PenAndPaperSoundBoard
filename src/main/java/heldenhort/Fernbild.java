@@ -29,7 +29,22 @@ public final class Fernbild {
 
     public Fernbild(Accounts accounts, Annahme annahme) { this.accounts = accounts; this.annahme = annahme; }
 
-    static boolean verfuegbar() { return Files.exists(LAUF.resolve("cmd")) && Files.isDirectory(Path.of("/usr/share/novnc/core")); }
+    /** Wann diese heldenhort.jar gebaut wurde (zeigt, ob ein Update angekommen ist). */
+    static String stand() {
+        try {
+            Path p = Path.of(Fernbild.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(Files.getLastModifiedTime(p).toInstant().atZone(java.time.ZoneId.systemDefault()));
+        } catch (Exception e) { return "unbekannt"; }
+    }
+
+    /** null = geht, sonst was genau fehlt. */
+    static String grund() {
+        if (!Files.isDirectory(Path.of("/usr/share/novnc/core"))) return "Dieses Programm läuft nicht im aktuellen Docker-Image (noVNC fehlt).";
+        if ("1".equals(System.getenv("OHNE_ROOT"))) return "Der Container startet nicht als root: In den Unraid-Einstellungen bei „Extra Parameters“ das --user entfernen (PUID/PGID erledigen das).";
+        if (!Files.exists(LAUF.resolve("cmd"))) return "Der Hilfsdienst erschaffer.sh läuft nicht. Der Grund steht im Docker-Log.";
+        if (!Files.exists(Path.of(System.getenv().getOrDefault("DATA_DIR", "/data"), "jar", "helden.jar"))) return "Es liegt keine helden.jar im Ordner jar.";
+        return null;
+    }
 
     private static Path ordner(long id) { return Path.of(System.getenv().getOrDefault("DATA_DIR", "/data"), "erschaffer", String.valueOf(id)); }
     private static Path socket(long id) { return LAUF.resolve(String.valueOf(id)).resolve("vnc"); }
@@ -45,7 +60,6 @@ public final class Fernbild {
     private boolean laeuft(long id) { return Files.exists(socket(id)); }
 
     public void routes(Javalin s) {
-        if (!verfuegbar()) { s.get("/api/erschaffer", ctx -> ctx.json(Map.of("da", false))); return; }
         Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "erschaffer"); t.setDaemon(true); return t; }).scheduleAtFixedRate(() -> {
             for (var e : zuletzt.entrySet()) if (!offen.containsKey(e.getKey()) && System.currentTimeMillis() - e.getValue() > LEERLAUF_MIN * 60_000L)
                 try { befehl("stop " + e.getKey()); zuletzt.remove(e.getKey()); } catch (Exception x) { System.err.println("Erschaffer beenden: " + x); }
@@ -53,6 +67,8 @@ public final class Fernbild {
 
         s.get("/api/erschaffer", ctx -> {
             long id = id(ctx);
+            String grund = grund();
+            if (grund != null) { ctx.json(Map.of("da", false, "grund", grund)); return; }
             Map<String, Object> o = new LinkedHashMap<>(Map.of("da", true, "laeuft", laeuft(id), "entwurf", Files.exists(ordner(id).resolve("entwurf.xml"))));
             synchronized (this) {
                 Path f = ordner(id).resolve("fertig.xml");
@@ -66,6 +82,7 @@ public final class Fernbild {
         });
         s.post("/api/erschaffer/start", ctx -> {
             long id = id(ctx);
+            if (grund() != null) throw new IllegalStateException(grund());
             if (!laeuft(id)) {
                 int n = 0;
                 try (var d = Files.newDirectoryStream(LAUF)) { for (Path p : d) if (Files.exists(p.resolve("vnc"))) n++; }

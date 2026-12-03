@@ -187,7 +187,12 @@ public final class App {
             try { mail.send("Testmail", "Die Mail-Einstellungen von Heldenhort funktionieren."); ctx.json(Map.of("ok", true)); }
             catch (Exception e) { ctx.status(422).json(Map.of("error", cause(e))); }
         });
-        m.get("/api/jar", ctx -> ctx.json(jar.status()));
+        m.get("/api/jar", ctx -> {
+            var o = new LinkedHashMap<String, Object>(jar.status());
+            o.put("stand", Fernbild.stand());
+            o.put("fernbild", Fernbild.grund() == null ? "verfügbar" : Fernbild.grund());
+            ctx.json(o);
+        });
         m.post("/api/jar/update", ctx -> ctx.json(Map.of("result", jar.update())));
         m.post("/api/jar/selftest", ctx -> { // prüft die laufende Jar mit demselben Test wie vor einem Update
             try (var probe = new java.net.URLClassLoader(new java.net.URL[]{data.resolve("jar/helden.jar").toUri().toURL()}, App.class.getClassLoader())) {
