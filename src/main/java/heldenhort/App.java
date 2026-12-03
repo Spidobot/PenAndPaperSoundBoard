@@ -216,6 +216,10 @@ public final class App {
                     z.putNextEntry(new java.util.zip.ZipEntry(base + "_Backgroundstory.txt"));
                     z.write(Jsoup.parse(bg).wholeText().trim().getBytes(StandardCharsets.UTF_8)); z.closeEntry();
                 }
+                for (Path a : Anlagen.vorhanden(heroes, p.getFileName().toString())) {
+                    z.putNextEntry(new java.util.zip.ZipEntry(base + (a.getFileName().toString().endsWith("_bg.pdf") ? "_Backgroundstory.pdf" : "_Zusatzinfos.pdf")));
+                    z.write(Files.readAllBytes(a)); z.closeEntry();
+                }
                 String ex = extra(db, p.getFileName().toString());
                 if (!ex.isBlank()) {
                     z.putNextEntry(new java.util.zip.ZipEntry(base + "_Zusatzinfos.html"));
@@ -444,7 +448,7 @@ public final class App {
             out.put("haupt", d.get("xml") != null);
             ctx.json(out);
         });
-        s.delete("/api/drafts/{id}", ctx -> { var d = draft(db, accounts, ctx); db.exec("DELETE FROM draft WHERE id=?", d.get("id")); ctx.json(Map.of("ok", true)); });
+        s.delete("/api/drafts/{id}", ctx -> { var d = draft(db, accounts, ctx); db.exec("DELETE FROM draft WHERE id=?", d.get("id")); Anlagen.loeschen(heroes, "draft-" + d.get("id")); ctx.json(Map.of("ok", true)); });
         s.post("/api/drafts/{id}/rkp", ctx -> {
             var d = draft(db, accounts, ctx);
             if (d.get("xml") != null) throw new IllegalStateException("Rasse, Kultur und Profession stehen schon fest");
@@ -544,6 +548,7 @@ public final class App {
             }
             String file = heroes.save(str(d.get("name")), str(a.get("name")), ((Number) a.get("id")).longValue(), fertig.getBytes(StandardCharsets.UTF_8), bg);
             db.exec("UPDATE hero SET extra=? WHERE file=?", str(d.get("extra")), file);
+            Anlagen.uebernehmen(heroes, d.get("id"), file);
             if (d.get("approval") != null) db.exec("UPDATE approval SET file=? WHERE id=?", file, d.get("approval"));
             if (autoUebernehmen(db)) db.exec("UPDATE hero SET status='übernommen' WHERE file=?", file); // alle Punkte sind schon genehmigt
             db.exec("UPDATE draft SET status='gesendet', updated=? WHERE id=?", now(), d.get("id"));
@@ -690,6 +695,8 @@ public final class App {
         advance.routes(m, s);
         begleiter.routes(m, s);
         new Ausruestung(db, heroes, jar, advance, regeln, accounts).routes(m, s);
+        new Anlagen(heroes, db, accounts, advance, mail).routes(m, s);
+        new Encounter(db).routes(m);
 
         m.start(Integer.parseInt(env("MEISTER_PORT", "8080")));
         s.start(Integer.parseInt(env("SPIELER_PORT", "8081")));
@@ -1038,10 +1045,13 @@ Icons: Icons8 (icons8.com).""";
         boolean bogen = !"0".equals(ctx.queryParam("bogen"));
         if (!bogen && !mit && regelHtml == null) throw new IllegalArgumentException("Bitte mindestens einen Teil auswählen: Heldenbogen, Backgroundstory oder Regelzusammenfassung.");
         String teile = String.join(", ", java.util.stream.Stream.of(bogen ? "Heldenbogen" : "", mit ? "Backgroundstory & Zusatzinfos" : "", regelHtml != null ? "Regelzusammenfassung" : "").filter(x -> !x.isEmpty()).toList());
-        if (!bogen)
-            return new PdfDatei(name, basis + (regelHtml != null && !mit ? "_Regeln" : "_Texte") + ".pdf",
-                    Pdf.anhaenge(name, mit ? background(db, file) : null, mit ? extra(db, file) : null, regelHtml), teile);
-        try { return new PdfDatei(name, basis + ".pdf", Pdf.heldenbogen(jar, p, name, mit ? background(db, file) : null, mit ? extra(db, file) : null, heroes.bild(file), regelHtml), teile); }
+        List<Path> anlagen = mit ? Anlagen.vorhanden(heroes, file) : List.of(); // hochgeladene PDFs (Backgroundstory, Zusatzinfos) hinten anhängen
+        if (!bogen) {
+            boolean text = regelHtml != null || (mit && !(background(db, file) + extra(db, file)).isBlank());
+            byte[] b = text || anlagen.isEmpty() ? Pdf.anhaenge(name, mit ? background(db, file) : null, mit ? extra(db, file) : null, regelHtml) : null;
+            return new PdfDatei(name, basis + (regelHtml != null && !mit ? "_Regeln" : "_Texte") + ".pdf", Anlagen.anhaengen(b, anlagen), teile);
+        }
+        try { return new PdfDatei(name, basis + ".pdf", Anlagen.anhaengen(Pdf.heldenbogen(jar, p, name, mit ? background(db, file) : null, mit ? extra(db, file) : null, heroes.bild(file), regelHtml), anlagen), teile); }
         catch (Exception e) { // 4xx statt 5xx: Cloudflare ersetzt 5xx durch eine eigene Seite
             Throwable c = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null ? e.getCause() : e;
             throw new IllegalStateException("PDF nicht möglich: " + cause(c));

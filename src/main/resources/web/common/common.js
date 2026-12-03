@@ -209,6 +209,47 @@ function bildEditor(root,base){
     root.querySelector('[data-bdel]').onclick=async()=>{try{await api(base+'/bild',{method:'DELETE'});toast('Bild entfernt.');load()}catch(x){toastErr(x.message)}}};
   load()}
 
+/** Backgroundstory/Zusatzinfos zusätzlich als PDF: hochladen, ansehen, entfernen. art = bg | extra */
+function pdfAnlage(root,base,art,label){const u=base+'/textpdf/'+art;const el=document.createElement('div');el.className='row small';el.style.marginTop='10px';root.append(el);
+  const load=async()=>{let i={da:false};try{i=await api(u+'?info=1')}catch(e){}
+    el.innerHTML=`${i.da?`<a class="btn sm" href="${u}" target="_blank" rel="noopener">${esc(label)} als PDF ansehen</a><span class="mut">${i.seiten} Seite${i.seiten===1?'':'n'}, ${i.kb} KB</span>`:`<span class="mut">Kein PDF hochgeladen.</span>`}
+      <label class="btn sm">${i.da?'Anderes PDF wählen':esc(label)+' als PDF hochladen'}<input type="file" accept="application/pdf,.pdf" hidden></label>${i.da?'<button type="button" class="btn sm danger">PDF entfernen</button>':''}`;
+    el.querySelector('input').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>20e6)return toastErr('Das PDF ist größer als 20 MB. Bitte ein kleineres nehmen.');
+      const fd=new FormData();fd.append('pdf',f);try{const r=await fetch(u,{method:'POST',body:fd,credentials:'same-origin'});const d=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(d.error||d.title||'Hochladen hat nicht geklappt ('+r.status+').');toast(label+' als PDF gespeichert.');load()}catch(x){toastErr(x.message)}};
+    const b=el.querySelector('.danger');if(b)b.onclick=async()=>{if(b.dataset.ask!=='1'){b.dataset.ask='1';b.textContent='Wirklich entfernen?';return}
+      try{await api(u,{method:'DELETE'});toast('PDF entfernt.');load()}catch(x){toastErr(x.message)}}};
+  load()}
+/** Formular für einen eigenen Gegenstand (nicht im Laden). opt: {werte, knopf, meister, anzahl, abziehen, senden(daten)} */
+const EIGENART=[['','einfacher Gegenstand'],['Nahkampfwaffe','Nahkampfwaffe'],['Fernkampfwaffe','Fernkampfwaffe'],['Schild','Schild'],['Rüstung','Rüstung']];
+let eigenNr=0;
+async function eigenForm(root,opt){await katalogLaden();const v=opt.werte||{},id='eg'+(++eigenNr);
+  const artVon=EIGENART.slice(1).map(x=>x[0]).find(a=>(v.art||'').includes(a))||'';
+  root.innerHTML=`<div class="row" style="align-items:end">
+    <div class="field"><label class="label">Name<br><input type="text" data-f="name" maxlength="80" value="${esc(v.name||'')}" placeholder="z. B. Familienerbstück" style="width:210px"></label></div>
+    <div class="field"><label class="label">Art<br><select data-f="art" style="width:auto">${EIGENART.map(([k,t])=>`<option value="${k}"${k===artVon?' selected':''}>${t}</option>`).join('')}</select></label></div>
+    <div class="field" data-b><label class="label">Werte wie<br><input type="text" data-f="basis" list="${id}" value="${esc(artVon?v.basis||'':'')}" placeholder="z. B. Säbel" style="width:170px"></label><datalist id="${id}"></datalist></div>
+    <div class="field" data-tp><label class="label">eigene TP<br><input type="text" data-f="tp" value="${esc(v.tp||'')}" placeholder="wie Vorlage" style="width:100px"></label></div>
+    <div class="field"><label class="label">Preis je Stück<br><input type="text" data-f="preis" value="${v.preis!=null?esc(kreuzerText(v.preis)):''}" placeholder="z. B. 3D 5S" style="width:100px"></label></div>
+    <div class="field"><label class="label">Gewicht (Unzen)<br><input type="number" data-f="gewicht" data-nostep min="0" step="any" value="${esc(v.gewicht??'')}" placeholder="40 = 1 Stein" style="width:110px"></label></div>
+    ${opt.anzahl?`<div class="field"><label class="label">Anzahl<br><input type="number" data-f="anzahl" data-nostep min="1" value="${esc(v.anzahl||1)}" style="width:70px"></label></div>`:''}</div>
+    <div class="field"><label class="label">Beschreibung<br><input type="text" data-f="text" maxlength="500" value="${esc(v.text||'')}" placeholder="optional" style="width:min(100%,520px)"></label></div>
+    <div class="row">${opt.meister?`<label class="small"><input type="checkbox" data-f="imladen"${v.imladen===0||opt.abziehen?'':' checked'}> im Laden anbieten</label>`:''}
+      ${opt.abziehen?'<label class="small"><input type="checkbox" data-f="abziehen" checked> Preis vom Geld des Helden abziehen</label>':''}
+      <button type="button" class="btn sm pri" data-egok>${esc(opt.knopf)}</button></div>`;
+  const f=n=>root.querySelector(`[data-f="${n}"]`),zeig=()=>{const a=f('art').value;root.querySelector('[data-b]').hidden=!a;root.querySelector('[data-tp]').hidden=a!=='Nahkampfwaffe';
+    root.querySelector('datalist').innerHTML=a?KAT.filter(k=>!k.eigenId&&k.art.includes(a)).map(k=>`<option value="${esc(k.name)}">`).join(''):''};
+  f('art').onchange=zeig;zeig();
+  f('basis').onchange=()=>{const k=KAT.find(x=>x.name===f('basis').value);if(!k)return;if(!f('gewicht').value)f('gewicht').value=k.gewicht;if(!f('preis').value)f('preis').value=kreuzerText(k.preis)};
+  root.querySelector('[data-egok]').onclick=async()=>{const a=f('art').value,p=preisText(f('preis').value);
+    if(!f('name').value.trim())return toastErr('Der Gegenstand braucht einen Namen.');
+    if(a&&!f('basis').value.trim())return toastErr('Bitte bei „Werte wie“ eine Vorlage wählen, z. B. bei einer Nahkampfwaffe „Säbel“.');
+    if(p==null||Number.isNaN(p))return toastErr('Preis fehlt oder ist nicht lesbar. Beispiele: „3D 5S“, „8H“, „0K“.');
+    if(f('gewicht').value==='')return toastErr('Gewicht in Unzen fehlt (40 Unzen = 1 Stein).');
+    const d={name:f('name').value.trim(),basis:a?f('basis').value.trim():'',tp:a==='Nahkampfwaffe'?f('tp').value.trim():'',preis:p,gewicht:+f('gewicht').value,text:f('text').value.trim()};
+    if(f('anzahl'))d.anzahl=+f('anzahl').value||1;if(f('imladen'))d.imladen=f('imladen').checked;if(f('abziehen'))d.abziehen=f('abziehen').checked;
+    try{await opt.senden(d)}catch(x){toastErr(x.message)}}}
+
 /* ---------- Ausrüstung & Laden (Meister und Spieler) ----------
    Katalog, Preise (Kreuzer) und Gewichte (Unzen) aus der helden.jar. base = '/api/heroes/<datei>' (Meister) oder '/api/myheroes/<datei>' (Spieler). */
 let KAT=null;
@@ -229,7 +270,7 @@ function ausrHtml(z,meister,ohneEinkauf){
         <button class="btn sm" data-aw-anlegen>Übernehmen</button>`:'<span class="small mut">nichts Passendes im Gepäck</span>'}</td></tr>`};
   const teilAngelegt=`    <h4>Angelegt</h4><div class="tw"><table class="small zebra"><tbody>${slots.map(slotZeile).join('')}</tbody></table></div>
     <h4>Im Gepäck</h4><div class="tw"><table class="small zebra"><thead><tr><th>Gegenstand</th><th>Anzahl</th><th>Gewicht</th><th>Wert</th><th></th></tr></thead><tbody>
-      ${z.inventar.map(i=>`<tr data-item="${esc(i.name)}"><td>${esc(i.name)} <span class="small mut">${esc(i.art)}</span></td><td class="mono">${i.anzahl}</td>
+      ${z.inventar.map(i=>`<tr data-item="${esc(i.name)}"><td>${esc(i.name)} <span class="small mut">${i.eigen?'eigen'+(i.art!=='Gegenstand'?', Werte wie '+esc(i.basis):''):esc(i.art)}</span>${i.text?`<div class="small mut">${esc(i.text)}</div>`:''}</td><td class="mono">${i.anzahl}</td>
         <td class="mono small">${i.gewicht!=null?Math.round(i.gewicht*i.anzahl)+' U':''}</td><td class="mono small">${i.preis!=null?kreuzerText(i.preis*i.anzahl):''}</td>
         <td class="nowrap"><button class="btn sm" data-aw-weg="1" title="einen weniger">−1</button>${i.anzahl>1?`<button class="btn sm" data-aw-weg="${i.anzahl}">alle weg</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nichts im Gepäck.</td></tr>'}</tbody></table></div>
 `;
@@ -261,6 +302,7 @@ async function ausrOeffnen(root,base,meister,ohneEinkauf){let z;
 /* ---------- Laden-Browser (Meister und Spieler): stöbern nach Kategorien, suchen, sortieren ----------
    opt: {meister, kaufen(name,anzahl,geschenkt) → Promise, preisSetzen(name,kreuzer|null) → Promise} */
 const LADENKAT=[
+  ['Eigene Gegenstände',k=>!!k.eigenId],
   ['Tiere & Begleiter',k=>k.art==='Wesen'],
   ['Nahkampfwaffen',k=>/Nahkampfwaffe/.test(k.art)],
   ['Fernkampfwaffen',k=>/Fernkampfwaffe/.test(k.art)],

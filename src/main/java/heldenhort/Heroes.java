@@ -80,6 +80,7 @@ public final class Heroes {
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Files.move(p, bin.resolve(stamp + "_" + file));
         if (Files.exists(bild(file))) Files.move(bild(file), bin.resolve(stamp + "_" + bild(file).getFileName()));
+        for (Path a : Anlagen.vorhanden(this, file)) Files.move(a, bin.resolve(stamp + "_" + a.getFileName()));
         db.exec("DELETE FROM hero WHERE file=?", file);
     }
 

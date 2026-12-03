@@ -31,6 +31,9 @@ public class Ausruestung {
         this.db = db; this.heroes = heroes; this.jar = jar; this.adv = adv; this.regeln = regeln; this.accounts = accounts;
         // Warenkorb: Spieler sammeln, Meister prüft (Preise je Position änderbar), erst die Freigabe bucht Ware und Geld
         db.exec("CREATE TABLE IF NOT EXISTS warenkorb(id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, account INTEGER, status TEXT, created TEXT, gesendet TEXT, entschieden TEXT, kommentar TEXT)");
+        // Eigene Gegenstände: beruhen auf einem Gegenstand der Jar (basis), Name/Preis/Gewicht/TP stehen als Modifikation im XML (slot 1–19 je Vorlage)
+        db.exec("CREATE TABLE IF NOT EXISTS eigenartikel(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, basis TEXT, preis INTEGER, gewicht REAL, tp TEXT, text TEXT, "
+                + "imladen INTEGER DEFAULT 1, status TEXT, file TEXT, account INTEGER, anzahl INTEGER, kommentar TEXT, created TEXT)");
         db.exec("CREATE TABLE IF NOT EXISTS warenkorb_pos(id INTEGER PRIMARY KEY AUTOINCREMENT, korb INTEGER, name TEXT, anzahl INTEGER, preis INTEGER, meisterpreis INTEGER)");
     }
 
@@ -107,9 +110,161 @@ public class Ausruestung {
 
     Map<String, Object> artikel(String name) throws Exception {
         katalog();
-        Map<String, Object> m = katalogNachName.get(name);
-        if (m == null) throw new IllegalArgumentException("„" + name + "“ kennt die helden.jar nicht als Gegenstand. Bitte aus der Liste wählen.");
+        Map<String, Object> m = kat(name);
+        if (m.isEmpty()) throw new IllegalArgumentException("„" + name + "“ kennt die helden.jar nicht als Gegenstand. Bitte aus der Liste wählen.");
         return m;
+    }
+
+    // ------------------------------------------------------------------ Eigene Gegenstände
+
+    static final String BASIS = "Abakus"; // Grundlage für einfache Gegenstände ohne Kampfwerte (im XML überdeckt vom eigenen Namen)
+
+    /** Katalogeintrag: aus der Jar oder eigener, freigegebener Gegenstand; unbekannt = leer. */
+    private Map<String, Object> kat(String name) {
+        Map<String, Object> m = katalogNachName == null ? null : katalogNachName.get(name);
+        if (m != null) return m;
+        var r = db.query("SELECT * FROM eigenartikel WHERE name=? AND status='aktiv'", name);
+        return r.isEmpty() ? Map.of() : eigenArtikel(r.get(0));
+    }
+
+    private Map<String, Object> eigenArtikel(Map<String, Object> r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", r.get("name"));
+        m.put("preis", ((Number) r.get("preis")).intValue());
+        m.put("gewicht", ((Number) r.get("gewicht")).doubleValue());
+        m.put("art", katalogNachName == null ? "Gegenstand" : katalogNachName.getOrDefault(String.valueOf(r.get("basis")), Map.of()).getOrDefault("art", "Gegenstand"));
+        m.put("quelle", "eigener Gegenstand");
+        m.put("eigenId", r.get("id"));
+        m.put("basis", r.get("basis"));
+        m.put("tp", r.get("tp"));
+        m.put("text", r.get("text"));
+        m.put("imladen", ((Number) r.get("imladen")).intValue() == 1);
+        return m;
+    }
+
+    /** Anzeigename: eigener Name aus modallgemein, sonst der Name der Jar. */
+    static String itemName(Element g) {
+        for (Element m : kinder(g, "modallgemein")) for (Element n : kinder(m, "name")) if (!n.getAttribute("value").isBlank()) return n.getAttribute("value");
+        return g.getAttribute("name");
+    }
+
+    private static Double modWert(Element g, String tag) {
+        for (Element m : kinder(g, "modallgemein")) for (Element n : kinder(m, tag)) try { return Double.parseDouble(n.getAttribute("value")); } catch (NumberFormatException ignored) { }
+        return null;
+    }
+
+    private static String slot(Element e) { return e.getAttribute("slot").isEmpty() ? "0" : e.getAttribute("slot"); }
+
+    private Element imGepaeck(Element gl, String name) {
+        for (Element e : kinder(gl, "gegenstand")) if (kinder(e, "Wesen").isEmpty() && itemName(e).equals(name)) return e;
+        return null;
+    }
+
+    private static final java.util.regex.Pattern TP = java.util.regex.Pattern.compile("(\\d{0,2})[wW](6|20)?\\s*([+-]\\s*\\d{1,2})?");
+
+    private Map<String, Object> eigenPruefen(Map<?, ?> b, Object id) throws Exception {
+        katalog();
+        Map<String, Object> m = new LinkedHashMap<>();
+        String name = App.str(b.get("name")), basis = App.str(b.get("basis")), tp = App.str(b.get("tp"));
+        if (name.isEmpty() || name.length() > 80) throw new IllegalArgumentException("Der Gegenstand braucht einen Namen (höchstens 80 Zeichen).");
+        if (katalogNachName.containsKey(name)) throw new IllegalArgumentException("„" + name + "“ gibt es schon im Laden. Bitte von dort nehmen oder anders nennen.");
+        if (!db.query("SELECT 1 FROM eigenartikel WHERE name=? AND status IN ('aktiv','angefragt') AND id<>?", name, id).isEmpty()) throw new IllegalArgumentException("Einen eigenen Gegenstand „" + name + "“ gibt es schon.");
+        if (basis.isEmpty()) basis = BASIS;
+        Map<String, Object> k = katalogNachName.get(basis);
+        if (k == null || String.valueOf(k.get("art")).matches(".*(Wesen|Modifikatoren).*")) throw new IllegalArgumentException("Vorlage „" + basis + "“ kennt die helden.jar nicht. Bitte eine aus der Liste wählen.");
+        if (!(b.get("preis") instanceof Number p) || p.intValue() < 0 || p.intValue() > 100_000_000) throw new IllegalArgumentException("Preis bitte zwischen 0 und 100000 Dukaten.");
+        if (!(b.get("gewicht") instanceof Number g) || g.doubleValue() < 0 || g.doubleValue() > 100_000) throw new IllegalArgumentException("Gewicht in Unzen fehlt (40 Unzen = 1 Stein).");
+        if (!tp.isEmpty()) {
+            if (!String.valueOf(k.get("art")).contains("Nahkampfwaffe")) throw new IllegalArgumentException("Eigene TP gehen nur bei Nahkampfwaffen. Fernkampfwaffen, Schilde und Rüstungen übernehmen die Werte der Vorlage.");
+            if (!TP.matcher(tp).matches()) throw new IllegalArgumentException("TP nicht lesbar. Beispiel: 1W+4 oder 2W6+2.");
+        }
+        m.put("name", name); m.put("basis", basis); m.put("preis", p.intValue()); m.put("gewicht", g.doubleValue()); m.put("tp", tp);
+        m.put("text", App.str(b.get("text")));
+        m.put("imladen", Boolean.FALSE.equals(b.get("imladen")) ? 0 : 1);
+        return m;
+    }
+
+    private void eigenSchreiben(long id, Map<String, Object> m) {
+        db.exec("UPDATE eigenartikel SET name=?, basis=?, preis=?, gewicht=?, tp=?, text=?, imladen=? WHERE id=?", m.get("name"), m.get("basis"), m.get("preis"), m.get("gewicht"), m.get("tp"), m.get("text"), m.get("imladen"), id);
+    }
+
+    private Map<String, Object> eigenZeile(String id) {
+        var r = db.query("SELECT * FROM eigenartikel WHERE id=?", Long.parseLong(id));
+        if (r.isEmpty()) throw new io.javalin.http.NotFoundResponse("Diesen eigenen Gegenstand gibt es nicht mehr.");
+        return r.get(0);
+    }
+
+    private List<Map<String, Object>> eigenListe(String wo, Object... args) throws Exception {
+        katalog();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (var r : db.query("SELECT * FROM eigenartikel WHERE " + wo + " ORDER BY name COLLATE NOCASE", args)) {
+            Map<String, Object> m = new LinkedHashMap<>(r);
+            m.put("art", katalogNachName.getOrDefault(String.valueOf(r.get("basis")), Map.of()).getOrDefault("art", "Gegenstand"));
+            if (r.get("file") != null) try {
+                Element held = (Element) adv.read(String.valueOf(r.get("file"))).getElementsByTagName("held").item(0);
+                m.put("held", held.getAttribute("name")); m.put("geldText", geldText(geldInKreuzer(held)));
+            } catch (Exception e) { m.put("held", r.get("file")); }
+            out.add(m);
+        }
+        return out;
+    }
+
+    private synchronized String eigenFreigeben(String id, Map<?, ?> b) throws Exception {
+        var r = eigenZeile(id);
+        if (!"angefragt".equals(r.get("status"))) throw new IllegalStateException("Über diese Anfrage ist schon entschieden.");
+        long nr = ((Number) r.get("id")).longValue();
+        Map<String, Object> m = eigenPruefen(b, nr);
+        int anz = b.get("anzahl") instanceof Number n ? n.intValue() : ((Number) r.get("anzahl")).intValue();
+        if (anz < 1 || anz > 999) throw new IllegalArgumentException("Anzahl zwischen 1 und 999.");
+        eigenSchreiben(nr, m);
+        db.exec("UPDATE eigenartikel SET status='aktiv', anzahl=? WHERE id=?", anz, nr);
+        try {
+            return aendern(String.valueOf(r.get("file")), String.valueOf(m.get("name")), anz, Boolean.TRUE.equals(b.get("abziehen")), (Integer) m.get("preis"));
+        } catch (Exception e) { db.exec("UPDATE eigenartikel SET status='angefragt' WHERE id=?", nr); throw e; }
+    }
+
+    private void eigenRouten(Javalin m, Javalin s) {
+        m.get("/api/eigen", ctx -> ctx.json(eigenListe("status IN ('aktiv','angefragt')")));
+        m.post("/api/eigen", ctx -> {
+            Map<String, Object> x = eigenPruefen(ctx.bodyAsClass(Map.class), 0);
+            long id = db.exec("INSERT INTO eigenartikel(name,status,created) VALUES(?,?,?)", x.get("name"), "aktiv", App.now());
+            eigenSchreiben(id, x);
+            ctx.json(Map.of("text", x.get("name") + " angelegt"));
+        });
+        m.put("/api/eigen/{id}", ctx -> {
+            var r = eigenZeile(ctx.pathParam("id"));
+            Map<String, Object> x = eigenPruefen(ctx.bodyAsClass(Map.class), r.get("id"));
+            eigenSchreiben(((Number) r.get("id")).longValue(), x);
+            ctx.json(Map.of("text", x.get("name") + " gespeichert. Schon verteilte Stücke behalten ihre bisherigen Werte."));
+        });
+        m.delete("/api/eigen/{id}", ctx -> { var r = eigenZeile(ctx.pathParam("id")); db.exec("UPDATE eigenartikel SET status='gelöscht' WHERE id=?", r.get("id")); ctx.json(Map.of("text", r.get("name") + " gibt es nicht mehr neu. Was Helden schon haben, behalten sie.")); });
+        m.post("/api/eigen/{id}/freigeben", ctx -> ctx.json(Map.of("text", eigenFreigeben(ctx.pathParam("id"), ctx.bodyAsClass(Map.class)))));
+        m.post("/api/eigen/{id}/ablehnen", ctx -> {
+            var r = eigenZeile(ctx.pathParam("id"));
+            if (!"angefragt".equals(r.get("status"))) throw new IllegalStateException("Über diese Anfrage ist schon entschieden.");
+            db.exec("UPDATE eigenartikel SET status='abgelehnt', kommentar=? WHERE id=?", App.str(ctx.bodyAsClass(Map.class).get("grund")), r.get("id"));
+            ctx.json(Map.of("text", r.get("name") + " abgelehnt"));
+        });
+        s.get("/api/myheroes/{file}/eigen", ctx -> ctx.json(eigenListe("file=? AND status IN ('angefragt','abgelehnt','aktiv')", adv.own(ctx.pathParam("file"), ctx))));
+        s.post("/api/myheroes/{file}/eigen", ctx -> {
+            String file = adv.own(ctx.pathParam("file"), ctx);
+            if (!"übernommen".equals(db.query("SELECT status FROM hero WHERE file=?", file).get(0).get("status")))
+                throw new IllegalStateException("Eigene Gegenstände gehen erst, wenn der Meister den Helden übernommen hat.");
+            Map<?, ?> b = ctx.bodyAsClass(Map.class);
+            Map<String, Object> x = eigenPruefen(b, 0);
+            x.put("imladen", 0);
+            int anz = b.get("anzahl") instanceof Number n ? n.intValue() : 1;
+            if (anz < 1 || anz > 999) throw new IllegalArgumentException("Anzahl zwischen 1 und 999.");
+            if (db.query("SELECT COUNT(*) n FROM eigenartikel WHERE file=? AND status='angefragt'", file).get(0).get("n") instanceof Number n && n.intValue() >= 20) throw new IllegalStateException("Es warten schon 20 Anfragen auf den Meister.");
+            long id = db.exec("INSERT INTO eigenartikel(name,status,file,account,anzahl,created) VALUES(?,?,?,?,?,?)", x.get("name"), "angefragt", file, accounts.current(ctx).get("id"), anz, App.now());
+            eigenSchreiben(id, x);
+            ctx.json(Map.of("text", x.get("name") + " an den Meister geschickt"));
+        });
+        s.delete("/api/myheroes/{file}/eigen/{id}", ctx -> {
+            String file = adv.own(ctx.pathParam("file"), ctx);
+            db.exec("DELETE FROM eigenartikel WHERE id=? AND file=? AND status IN ('angefragt','abgelehnt')", Long.parseLong(ctx.pathParam("id")), file);
+            ctx.json(Map.of("ok", true));
+        });
     }
 
     // ------------------------------------------------------------------ Geld
@@ -172,13 +327,15 @@ public class Ausruestung {
         Map<String, Integer> getragen = new HashMap<>();
         for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung"))
             if (a.getAttribute("name").startsWith("ruestung") && "0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set")))
-                getragen.merge(a.getAttribute("ruestungsname"), 1, Integer::sum);
+                getragen.merge(a.getAttribute("ruestungsname") + "|" + slot(a), 1, Integer::sum);
         double g = 0;
         for (Element e : kinder(liste(d, held, "gegenstände"), "gegenstand")) {
             if (!kinder(e, "Wesen").isEmpty()) continue;
             Map<String, Object> k = katalogNachName.getOrDefault(e.getAttribute("name"), Map.of());
-            int n = Math.max(1, Heroes.num(e.getAttribute("anzahl"))) - getragen.getOrDefault(e.getAttribute("name"), 0);
-            if (k.get("gewicht") instanceof Number w && n > 0) g += w.doubleValue() * n;
+            int n = Math.max(1, Heroes.num(e.getAttribute("anzahl"))) - getragen.getOrDefault(e.getAttribute("name") + "|" + slot(e), 0);
+            Double eigen = modWert(e, "gewicht");
+            if (eigen != null) g += eigen * Math.max(0, n);
+            else if (k.get("gewicht") instanceof Number w && n > 0) g += w.doubleValue() * n;
         }
         return g;
     }
@@ -213,11 +370,12 @@ public class Ausruestung {
             int anz = Math.max(1, Heroes.num(g.getAttribute("anzahl")));
             Map<String, Object> k = katalogNachName.getOrDefault(n, Map.of());
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("name", n);
+            m.put("name", itemName(g));
             m.put("anzahl", anz);
             m.put("art", k.getOrDefault("art", "Gegenstand"));
-            m.put("gewicht", k.get("gewicht"));
-            m.put("preis", k.get("preis"));
+            m.put("gewicht", modWert(g, "gewicht") != null ? modWert(g, "gewicht") : k.get("gewicht"));
+            m.put("preis", modWert(g, "preis") != null ? Integer.valueOf(modWert(g, "preis").intValue()) : k.get("preis"));
+            if (!itemName(g).equals(n)) { m.put("eigen", true); m.put("basis", n); m.put("text", kat(itemName(g)).get("text")); }
             inv.add(m);
         }
         Map<String, String> plaetze = new LinkedHashMap<>();
@@ -225,6 +383,8 @@ public class Ausruestung {
             String slot = a.getAttribute("name");
             if (!SLOTS.contains(slot) || !"0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set"))) continue;
             String w = !a.getAttribute("waffenname").isBlank() ? a.getAttribute("waffenname") : !a.getAttribute("ruestungsname").isBlank() ? a.getAttribute("ruestungsname") : a.getAttribute("schildname");
+            for (Element g : kinder(liste(d, held, "gegenstände"), "gegenstand"))
+                if (g.getAttribute("name").equals(w) && slot(g).equals(slot(a)) && kinder(g, "Wesen").isEmpty()) { w = itemName(g); break; }
             plaetze.put(slot, w + (a.getAttribute("talent").isBlank() ? "" : " (" + a.getAttribute("talent") + ")"));
         }
         List<String> kampftalente = new ArrayList<>();
@@ -281,6 +441,13 @@ public class Ausruestung {
             if (e != null) m.put("eigenerPreis", true);
             out.add(m);
         }
+        for (var r : db.query("SELECT * FROM eigenartikel WHERE status='aktiv' AND imladen=1")) {
+            Map<String, Object> m = eigenArtikel(r);
+            Integer e = eigen.get(String.valueOf(m.get("name")));
+            m.put("ladenpreis", e != null ? e : (int) Math.round(((Number) m.get("preis")).intValue() * f / 100.0));
+            if (e != null) m.put("eigenerPreis", true);
+            out.add(m);
+        }
         return out;
     }
 
@@ -318,9 +485,35 @@ public class Ausruestung {
             for (int i = 0; i < anzahl; i++) { Element w = tierElement(file, d, name); w.setAttribute("slot", "0"); gl.appendChild(w); }
             return;
         }
-        Element g = null;
-        for (Element e : kinder(gl, "gegenstand")) if (e.getAttribute("name").equals(name) && kinder(e, "Wesen").isEmpty()) { g = e; break; }
-        if (g == null) { g = d.createElement("gegenstand"); g.setAttribute("name", name); g.setAttribute("anzahl", "0"); g.setAttribute("slot", "0"); gl.appendChild(g); }
+        Element g = imGepaeck(gl, name);
+        if (g == null) {
+            Map<String, Object> k = artikel(name);
+            g = d.createElement("gegenstand"); g.setAttribute("name", name); g.setAttribute("anzahl", "0"); g.setAttribute("slot", "0"); gl.appendChild(g);
+            if (k.get("eigenId") != null) { // eigener Gegenstand: Vorlage der Jar mit eigenem Namen, Preis, Gewicht, ggf. TP
+                g.setAttribute("name", String.valueOf(k.get("basis")));
+                Set<String> belegt = new HashSet<>(); // die Jar kennt je Gegenstand die Plätze 0–19 für abgewandelte Stücke
+                for (Element e : kinder(gl, "gegenstand")) if (e != g && e.getAttribute("name").equals(k.get("basis"))) belegt.add(slot(e));
+                int frei = 1;
+                while (belegt.contains(String.valueOf(frei))) frei++;
+                if (frei > 19) throw new IllegalArgumentException(held.getAttribute("name") + " hat schon 19 eigene Gegenstände auf Grundlage von „" + k.get("basis") + "“, mehr kann die helden.jar nicht speichern.");
+                g.setAttribute("slot", String.valueOf(frei));
+                Element mod = d.createElement("modallgemein");
+                for (var en : List.of(Map.entry("gewicht", String.valueOf(k.get("gewicht"))), Map.entry("preis", String.valueOf(k.get("preis"))), Map.entry("name", name))) {
+                    Element x = d.createElement(en.getKey()); x.setAttribute("value", en.getValue()); mod.appendChild(x);
+                }
+                g.appendChild(mod);
+                var tp = TP.matcher(App.str(k.get("tp")));
+                if (tp.matches()) {
+                    Element w = d.createElement("Nahkampfwaffe"), t = d.createElement("trefferpunkte");
+                    w.setAttribute("variante", "0");
+                    t.setAttribute("mul", tp.group(1).isEmpty() ? "1" : tp.group(1));
+                    t.setAttribute("w", tp.group(2) == null ? "6" : tp.group(2));
+                    t.setAttribute("sum", tp.group(3) == null ? "0" : tp.group(3).replaceAll("[+\\s]", ""));
+                    w.appendChild(t);
+                    g.appendChild(w);
+                }
+            }
+        }
         g.setAttribute("anzahl", String.valueOf(Heroes.num(g.getAttribute("anzahl")) + anzahl));
     }
 
@@ -345,20 +538,22 @@ public class Ausruestung {
     }
 
     /** anzahl > 0 hinzufügen, < 0 entfernen. kaufen: Preis (× Ladenfaktor) aus der Geldbörse. */
-    synchronized String aendern(String file, String name, int anzahl, boolean kaufen) throws Exception {
+    synchronized String aendern(String file, String name, int anzahl, boolean kaufen) throws Exception { return aendern(file, name, anzahl, kaufen, null); }
+
+    synchronized String aendern(String file, String name, int anzahl, boolean kaufen, Integer stueckpreis) throws Exception {
         if (anzahl == 0) throw new IllegalArgumentException("Anzahl fehlt.");
-        Map<String, Object> art = artikel(name);
+        katalog();
+        Map<String, Object> art = anzahl > 0 ? artikel(name) : kat(name);
         if (istTier(art) && anzahl < 0) throw new IllegalArgumentException("Begleiter entfernt der Meister in der Begleiter-Ansicht des Helden.");
         List<String> tiereVorher = istTier(art) ? App.BEGLEITER.namen(file) : null;
         Document d = adv.read(file);
         Element held = (Element) d.getElementsByTagName("held").item(0);
         Element gl = liste(d, held, "gegenstände");
-        Element g = null;
-        for (Element e : kinder(gl, "gegenstand")) if (e.getAttribute("name").equals(name) && kinder(e, "Wesen").isEmpty()) { g = e; break; }
+        Element g = imGepaeck(gl, name);
         String text;
         if (anzahl > 0) {
             if (kaufen) {
-                int preis = ladenpreis(name) * anzahl;
+                int preis = (stueckpreis != null ? stueckpreis : ladenpreis(name)) * anzahl;
                 int tk = tragkraftUnzen(held), tol = Integer.parseInt(db.get("ueberladung", "0"));
                 double neu = lastUnzen(d, held) + ((Number) art.get("gewicht")).doubleValue() * anzahl, max = tk * (1 + tol / 100.0);
                 if (tk > 0 && neu > max && !"0".equals(db.get("tragkraftSperre", "1")))
@@ -378,8 +573,9 @@ public class Ausruestung {
             int neu = Heroes.num(g.getAttribute("anzahl")) + anzahl;
             if (neu <= 0) {
                 gl.removeChild(g);
+                String bn = g.getAttribute("name");
                 for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung")) // angelegt? dann ablegen
-                    if (name.equals(a.getAttribute("waffenname")) || name.equals(a.getAttribute("ruestungsname")) || name.equals(a.getAttribute("schildname"))) a.getParentNode().removeChild(a);
+                    if (slot(a).equals(slot(g)) && (bn.equals(a.getAttribute("waffenname")) || bn.equals(a.getAttribute("ruestungsname")) || bn.equals(a.getAttribute("schildname")))) a.getParentNode().removeChild(a);
                 text = name + " entfernt";
             } else { g.setAttribute("anzahl", String.valueOf(neu)); text = (-anzahl) + "× " + name + " entfernt, noch " + neu; }
         }
@@ -396,36 +592,36 @@ public class Ausruestung {
         Element al = liste(d, held, "ausrüstungen");
         for (Element a : kinder(al, "heldenausruestung")) if (a.getAttribute("name").equals(slot) && "0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set"))) al.removeChild(a);
         if (name == null || name.isBlank()) { speichern(file, d); return "Platz geleert"; }
-        boolean hat = kinder(liste(d, held, "gegenstände"), "gegenstand").stream().anyMatch(e -> e.getAttribute("name").equals(name));
-        if (!hat) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + name + " nicht dabei. Erst ins Inventar aufnehmen.");
-        String art = String.valueOf(artikel(name).get("art"));
+        Element geg = imGepaeck(liste(d, held, "gegenstände"), name);
+        if (geg == null) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + name + " nicht dabei. Erst ins Inventar aufnehmen.");
+        String basis = geg.getAttribute("name"), art = String.valueOf(artikel(basis).get("art"));
         Element a = d.createElement("heldenausruestung");
         a.setAttribute("name", slot);
         a.setAttribute("set", "0");
-        a.setAttribute("slot", "0");
+        a.setAttribute("slot", slot(geg));
         if (slot.startsWith("nkwaffe")) {
             if (!art.contains("Nahkampfwaffe")) throw new IllegalArgumentException(name + " ist keine Nahkampfwaffe (laut helden.jar: " + art + ").");
             if (talent == null || talent.isBlank()) throw new IllegalArgumentException("Bitte das Kampftalent wählen, mit dem " + name + " geführt wird.");
-            int bf = bruchfaktor(name);
+            int bf = bruchfaktor(basis);
             a.setAttribute("bezeichner", "");
             a.setAttribute("bfakt", String.valueOf(bf));
             a.setAttribute("bfmin", String.valueOf(bf));
             a.setAttribute("hand", "rechts");
             a.setAttribute("schild", "0");
             a.setAttribute("talent", talent);
-            a.setAttribute("waffenname", name);
+            a.setAttribute("waffenname", basis);
         } else if (slot.equals("fkwaffe1")) {
             if (!art.contains("Fernkampfwaffe")) throw new IllegalArgumentException(name + " ist keine Fernkampfwaffe (laut helden.jar: " + art + ").");
             if (talent == null || talent.isBlank()) throw new IllegalArgumentException("Bitte das Fernkampftalent wählen, mit dem " + name + " geführt wird.");
             a.setAttribute("talent", talent);
-            a.setAttribute("waffenname", name);
+            a.setAttribute("waffenname", basis);
         } else if (slot.equals("schild1")) {
             if (!art.contains("Schild") && !art.contains("Parierwaffe")) throw new IllegalArgumentException(name + " ist kein Schild und keine Parierwaffe (laut helden.jar: " + art + ").");
-            a.setAttribute("schildname", name);
+            a.setAttribute("schildname", basis);
             a.setAttribute("verwendungsArt", art.contains("Schild") ? "Schild" : "Parierwaffe");
         } else {
             if (!art.contains("Rüstung")) throw new IllegalArgumentException(name + " ist keine Rüstung (laut helden.jar: " + art + ").");
-            a.setAttribute("ruestungsname", name);
+            a.setAttribute("ruestungsname", basis);
         }
         al.insertBefore(a, al.getFirstChild());
         speichern(file, d);
@@ -465,8 +661,7 @@ public class Ausruestung {
             p.put("stueck", st);
             p.put("summe", st * ((Number) p.get("anzahl")).intValue());
             summe += st * ((Number) p.get("anzahl")).intValue();
-            Map<String, Object> kat = katalogNachName == null ? Map.of() : katalogNachName.getOrDefault(String.valueOf(p.get("name")), Map.of());
-            p.put("gewicht", kat.get("gewicht"));
+            p.put("gewicht", kat(String.valueOf(p.get("name"))).get("gewicht"));
         }
         m.put("pos", pos);
         m.put("summe", summe);
@@ -497,7 +692,7 @@ public class Ausruestung {
     synchronized void korbHinzu(String file, Object account, String name, int anzahl) throws Exception {
         if (!"1".equals(db.get("ladenOffen", "0"))) throw new IllegalStateException("Der Laden ist zu. Einkaufen geht, wenn der Meister ihn öffnet.");
         if (anzahl < 1 || anzahl > 999) throw new IllegalArgumentException("Anzahl zwischen 1 und 999.");
-        artikel(name);
+        if (Boolean.FALSE.equals(artikel(name).get("imladen"))) throw new IllegalArgumentException("„" + name + "“ gibt es nicht im Laden.");
         Map<String, Object> k = korbFuer(file, account, true);
         if (!"offen".equals(k.get("status"))) throw new IllegalStateException("Dein Warenkorb liegt gerade beim Meister. Neue Artikel gehen, sobald er entschieden hat.");
         var vorh = db.query("SELECT id, anzahl FROM warenkorb_pos WHERE korb=? AND name=? AND meisterpreis IS NULL", k.get("id"), name);
@@ -689,6 +884,7 @@ public class Ausruestung {
     // ------------------------------------------------------------------ Routen
 
     public void routes(Javalin m, Javalin s) {
+        eigenRouten(m, s);
         // Katalog: für beide Seiten
         for (Javalin app : List.of(m, s)) app.get("/api/katalog", ctx -> ctx.json(katalogMitPreisen()));
         m.post("/api/laden/preis", ctx -> { // eigener Preis je nach Verfügbarkeit; preis = null/leer: wieder Standardpreis

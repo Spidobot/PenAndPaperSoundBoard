@@ -95,6 +95,8 @@ html,body{margin:0}
       <span class="small mut" id="ladenHinweis"></span></div></div>
     <div class="card" id="ladenKorb"></div>
     <div class="card" id="ladenBrowser"></div>
+    <div class="card"><details id="eigenDet"><summary><b>Nicht im Laden? Eigenen Gegenstand beantragen</b></summary>
+      <p class="small mut">Der Meister prüft ihn, kann alles anpassen und gibt ihn frei. Erst dann liegt er in deinem Gepäck. Das geht auch bei geschlossenem Laden.</p><div id="eigenForm"></div></details><div id="eigenListe"></div></div>
     <div class="card"><h3>Dein Gepäck</h3><div id="ladenBox"></div></div>
   </div>
   <div id="s-termine" hidden>
@@ -333,12 +335,13 @@ function renderStep(){LS.set('hh-step-'+D.id,step);setTimeout(vorladenSchritt,0)
       <button data-cmd="insertUnorderedList" title="Liste">• Liste</button><button data-cmd="insertOrderedList" title="Nummeriert">1. Liste</button>
       <button data-cmd="formatBlock" data-v="blockquote" title="Zitat">„Zitat“</button><button data-cmd="removeFormat" title="Formatierung entfernen">⌫ Format</button></div>
     <div class="ed" id="ed" contenteditable="true" data-ph="Woher kommt dein Held? Was treibt ihn an? Familie, Feinde, Geheimnisse…"></div></div>
-    <p class="small mut">Wird automatisch gespeichert.</p>
+    <p class="small mut">Wird automatisch gespeichert.</p><div id="bgPdf"></div>
     <h3 style="margin-top:18px">Zusatzinfos <span class="small mut">(optional)</span></h3>
     <p class="small mut">Was nicht in die Backgroundstory passt: Prinzipientreue, Geiz, Eitelkeit und Co. genauer beschrieben, Eigenheiten, Wünsche an den Meister …</p>
     <div id="exw"></div>`;
     {let te;bgEditor($('#exw'),D.extra||'',async html=>{D.extra=html;await api('/api/drafts/'+D.id+'/extra',{method:'PUT',body:{extra:html}})},'Zusatzinfos');
      const ex=$('#exw .ed');ex.addEventListener('input',()=>{D.extra=ex.innerHTML;clearTimeout(te);te=setTimeout(()=>api('/api/drafts/'+D.id+'/extra',{method:'PUT',body:{extra:D.extra}}).then(()=>{$('#exw [data-bgst]').textContent='gespeichert'}).catch(x=>toastErr(x.message)),700)})}
+    pdfAnlage($('#bgPdf'),'/api/drafts/'+D.id,'bg','Backgroundstory');pdfAnlage($('#exw'),'/api/drafts/'+D.id,'extra','Zusatzinfos');
     $('#ed').innerHTML=D.bg||'';let t;
     const upd=()=>{const n=$('#ed').textContent.trim().length;$('#bgst').textContent=n?`${n} Zeichen`:'optional, später unter „Meine Helden“ nachtragbar';$('#bgst').className='pill '+(n?'ok':'')};
     $('#ed').oninput=()=>{upd();D.bg=$('#ed').innerHTML;clearTimeout(t);t=setTimeout(()=>api('/api/drafts/'+D.id+'/bg',{method:'PUT',body:{bg:D.bg}}).catch(x=>toastErr(x.message)),700)};upd();
@@ -563,11 +566,13 @@ $('#mineList').onclick=e=>{if(e.target.closest('[data-hdel]'))return;const a=e.t
   const x=e.target.closest('[data-ex]');
   if(x){const h=mine.find(y=>y.file===x.dataset.ex);$('#mineSheet').hidden=false;
     $('#mineSheet').innerHTML=`<h2>${esc(h.name)}: Zusatzinfos</h2><p class="small mut">Was nicht in die Backgroundstory passt: Prinzipientreue, Geiz, Eitelkeit und Co. genauer beschrieben, Eigenheiten, Wünsche an den Meister …</p><div id="mineEx"></div>`;
+    queueMicrotask(()=>pdfAnlage($('#mineEx'),'/api/myheroes/'+encodeURIComponent(h.file),'extra','Zusatzinfos'));
     bgEditor($('#mineEx'),h.extra,async html=>{await api('/api/myheroes/'+encodeURIComponent(h.file)+'/extra',{method:'PUT',body:{extra:html}});h.extra=html},'Zusatzinfos');
     $('#mineSheet').scrollIntoView({behavior:'smooth'});return}
   const g=e.target.closest('[data-bg]');
   if(g){const h=mine.find(x=>x.file===g.dataset.bg);$('#mineSheet').hidden=false;
     $('#mineSheet').innerHTML=`<h2>${esc(h.name)}: Backgroundstory</h2><div id="mineBg"></div>`;
+    queueMicrotask(()=>pdfAnlage($('#mineBg'),'/api/myheroes/'+encodeURIComponent(h.file),'bg','Backgroundstory'));
     bgEditor($('#mineBg'),h.background,async html=>{await api('/api/myheroes/'+encodeURIComponent(h.file)+'/bg',{method:'PUT',body:{bg:html}});h.background=html});
     $('#mineSheet').scrollIntoView({behavior:'smooth'});return}
   const b=e.target.closest('[data-h]');if(!b)return;const h=mine.find(x=>x.file===b.dataset.h);const s=h.sheet||{basis:{},sections:[]};
@@ -597,13 +602,21 @@ function korbZeigen(z){const k=z.korb,el=$('#ladenKorb'),d=z.letzte&&z.letzte[0]
     <p><b>Zusammen ${esc(k.summeText)}</b> · ${esc(k.held)} hat ${esc(k.geldText)}${k.summe>k.geld?` <span class="pill warn">es fehlen ${kreuzerText(k.summe-k.geld)}</span>`:''}</p>
     ${beim?`<p class="small mut">Gesendet ${esc(k.gesendet||'')}. Der Meister prüft, ändert eventuell Preise und gibt frei. Erst dann kommt alles ins Gepäck und das Geld wird abgezogen.</p>`
       :`<button class="btn pri" id="korbSenden">Zur Freigabe an den Meister schicken</button>`}${ent}`}
+const eigenBase=()=>'/api/myheroes/'+encodeURIComponent($('#ladenHeld').value)+'/eigen';
+async function eigenLaden(){let l;try{l=await api(eigenBase())}catch(e){return}
+  $('#eigenListe').innerHTML=l.length?`<div class="tw"><table class="small zebra"><tbody>${l.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.text?`<div class="mut">${esc(x.text)}</div>`:''}</td><td class="mono">${x.anzahl||1}×</td><td class="mono">${kreuzerText(x.preis)}</td>
+    <td>${x.status==='aktiv'?'<span class="pill ok">freigegeben</span>':x.status==='abgelehnt'?'<span class="pill warn">abgelehnt</span> '+esc(x.kommentar||''):'<span class="pill">liegt beim Meister</span>'}</td>
+    <td>${x.status==='aktiv'?'':`<button class="btn sm" data-egweg="${x.id}">${x.status==='abgelehnt'?'Ausblenden':'Zurückziehen'}</button>`}</td></tr>`).join('')}</tbody></table></div>`:''}
+function eigenNeu(){eigenForm($('#eigenForm'),{anzahl:true,knopf:'An den Meister schicken',senden:async d=>{const r=await api(eigenBase(),{method:'POST',body:d});toast(r.text);eigenNeu();eigenLaden()}})}
+$('#eigenDet').ontoggle=()=>{if($('#eigenDet').open&&!$('#eigenForm').innerHTML)eigenNeu()};
+$('#eigenListe').onclick=async e=>{const b=e.target.closest('[data-egweg]');if(!b)return;try{await api(eigenBase()+'/'+b.dataset.egweg,{method:'DELETE'});eigenLaden()}catch(x){toastErr(x.message)}};
 async function korbLaden(){try{korbZeigen(await api(korbBase()))}catch(e){$('#ladenKorb').innerHTML='<p class="mut">'+esc(e.message)+'</p>'}}
 $('#ladenKorb').onclick=async e=>{const w=e.target.closest('[data-kweg]');
   try{if(w){korbZeigen(await api(korbBase()+'/'+w.dataset.kweg,{method:'DELETE'}));return}
     if(e.target.closest('#korbSenden')){const r=await api(korbBase()+'/senden',{method:'POST'});toast(r.text);korbZeigen(r)}}catch(x){toastErr(x.message)}};
 let ladenBrowserDa=false;
 async function ladenHeldZeigen(){const f=$('#ladenHeld').value;if(!f)return;LS.set('hh-ladenheld',f);$('#ladenBox').innerHTML='<p class="mut">lädt …</p>';
-  ausrOeffnen($('#ladenBox'),'/api/myheroes/'+encodeURIComponent(f),false,true);korbLaden();
+  ausrOeffnen($('#ladenBox'),'/api/myheroes/'+encodeURIComponent(f),false,true);korbLaden();eigenLaden();
   if(!ladenBrowserDa){ladenBrowserDa=true;await ladenBrowser($('#ladenBrowser'),{meister:false,knopf:'In den Warenkorb',zu:()=>!ladenOffen,kaufen:async(name,anzahl)=>{
     try{korbZeigen(await api(korbBase(),{method:'POST',body:{name,anzahl}}));toast(anzahl+'× '+name+' liegt im Warenkorb.')}catch(x){toastErr(x.message)}}})}}
 $('#ladenHeld').onchange=ladenHeldZeigen;

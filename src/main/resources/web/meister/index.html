@@ -18,6 +18,7 @@
     <a href="#m-freigaben" data-v="m-freigaben">Freigaben <span class="pill new" id="fgBadge" hidden></span></a>
     <a href="#m-session" data-v="m-session">Session</a>
     <a href="#m-sessions" data-v="m-sessions">Sessions</a>
+    <a href="#m-encounter" data-v="m-encounter">Encounter</a>
     <a href="#m-spieler" data-v="m-spieler">Spieler</a>
     <a href="#m-termine" data-v="m-termine">Termine</a>
     <a href="#m-laden" data-v="m-laden">Laden <span class="pill" id="korbZahl" hidden></span></a>
@@ -95,6 +96,7 @@
           <div class="field"><label class="label" for="iniRsG">RS</label><input type="number" id="iniRsG" value="0" data-nostep style="width:60px"></div>
           <div class="field"><label class="label" for="iniWs" title="Wundschwelle (KO/2); leer = keine Wunden anzeigen">WS</label><input type="number" id="iniWs" placeholder="–" data-nostep style="width:60px"></div>
           <button class="btn sm" type="button" id="iniAdd">+ Gegner</button>
+          <select id="iniEnc" style="width:auto" aria-label="Vorbereiteter Encounter"></select><button class="btn sm" type="button" id="iniEncGo" title="Gegner des Encounters samt vorbereiteter Initiative dazunehmen">Encounter laden</button>
           <button class="btn sm" type="button" id="iniWurf" title="Für alle Gegner ohne Wurf 1W6 würfeln; die Spieler würfeln selbst und sagen ihren Wurf an">Gegner würfeln</button>
           <button class="btn sm pri" type="button" id="iniNext">Nächster ▶</button>
           <button class="btn sm" type="button" id="iniEnde">Kampf beenden</button></div>
@@ -102,6 +104,7 @@
         <div class="tw"><table class="small zebra"><thead><tr><th>#</th><th>Wer</th><th>INI-Basis</th><th>Wurf</th><th>Mod.</th><th>INI</th><th>LeP</th><th>RS</th><th>Treffer (TP)</th><th>Notiz</th><th></th></tr></thead><tbody id="iniBody"></tbody></table></div>
         <p class="small mut">INI = Basis + Wurf + Mod. (z. B. −BE der Rüstung). Bei gleicher INI zählt die höhere Basis. Treffer: TP eintragen, Enter oder „Treffer“; das Werkzeug zieht den RS ab (bei Zonen-RS wird die Zone nach WdS S. 108 mit W20 gewürfelt) und rechnet die LeP herunter. LeP, RS und Wundschwelle der Helden kommen aus der helden.jar, sehen nur Meister.</p>
       </div>
+      <div class="card"><details id="ersDet"><summary><b>Erschwernisse: Nahkampf, Fernkampf, Magie, Liturgien</b></summary><div id="ersBox" style="margin-top:10px"></div></details></div>
       <div class="card" id="patzerCard">
         <h3 style="margin:0 0 8px">Patzer</h3>
         <div class="row" style="align-items:end">
@@ -152,6 +155,26 @@
       <p class="small mut">Die Session-Ansicht öffnet immer die neueste Session. Ältere wählst du dort oben aus oder hier mit „Öffnen“.</p>
     </section>
 
+    <section class="view" id="m-encounter" hidden>
+      <div class="spread"><h1>Encounter</h1><form class="row" id="encForm"><input type="text" id="encNeu" placeholder="z. B. Überfall am Pass" style="width:240px" aria-label="Name des neuen Encounters"><button class="btn sm pri" type="submit">Anlegen</button></form></div>
+      <p class="small mut">Gegner samt Initiative vorbereiten. In der Session lädst du den Encounter mit einem Klick in die Reihenfolge.</p>
+      <div class="card"><div class="chips" id="encListe"></div></div>
+      <div class="card" id="encEdit" hidden>
+        <div class="row" style="align-items:end"><div class="field"><label class="label" for="encName">Name</label><input type="text" id="encName" style="width:260px"></div>
+          <div class="field" style="flex:1"><label class="label" for="encNotiz">Notiz</label><input type="text" id="encNotiz" placeholder="Taktik, Ort, Beute …"></div>
+          <button class="btn sm" id="encKopie">Kopieren</button><button class="btn sm danger" id="encWeg">Löschen</button></div>
+        <div class="row" style="align-items:end">
+          <div class="field"><label class="label" for="egName">Gegner</label><input type="text" id="egName" placeholder="z. B. Ork" style="width:160px"></div>
+          <div class="field"><label class="label" for="egAnz">Anzahl</label><input type="number" id="egAnz" value="1" min="1" max="30" data-nostep style="width:60px"></div>
+          <div class="field"><label class="label" for="egBas">INI-Basis</label><input type="number" id="egBas" value="10" data-nostep style="width:70px"></div>
+          <div class="field"><label class="label" for="egLe">LeP</label><input type="number" id="egLe" placeholder="–" data-nostep style="width:70px"></div>
+          <div class="field"><label class="label" for="egRs">RS</label><input type="number" id="egRs" value="0" data-nostep style="width:60px"></div>
+          <div class="field"><label class="label" for="egWs">WS</label><input type="number" id="egWs" placeholder="–" data-nostep style="width:60px"></div>
+          <button class="btn sm" id="egAdd">+ Gegner</button><button class="btn sm pri" id="egWurf" title="1W6 für alle Gegner ohne Wurf">INI würfeln</button><button class="btn sm" id="egNeu" title="Alle Würfe verwerfen und neu würfeln">neu würfeln</button></div>
+        <div class="tw"><table class="small zebra"><thead><tr><th>#</th><th>Name</th><th>INI-Basis</th><th>Wurf</th><th>Mod.</th><th>INI</th><th>LeP</th><th>RS</th><th>WS</th><th>Notiz</th><th></th></tr></thead><tbody id="encBody"></tbody></table></div>
+        <p class="small mut" id="encSt"></p></div>
+    </section>
+
     <section class="view" id="m-spieler" hidden>
       <div class="spread"><h1>Spieler</h1>
         <form class="row" id="accForm"><input type="text" id="accName" placeholder="Name" style="width:180px" aria-label="Name" autocomplete="off">
@@ -164,6 +187,8 @@
     <section class="view" id="m-laden" hidden>
       <div class="spread"><h1>Laden</h1><span class="small mut" id="mLadenStatus"></span></div>
       <div class="card" id="mKoerbe"></div>
+      <div class="card" id="mEigenAnf" hidden></div>
+      <div class="card"><details id="mEigenDet"><summary><b>Eigene Gegenstände</b> <span class="small mut">was es im Laden nicht gibt</span></summary><div id="mEigenListe"></div><h4>Neu anlegen</h4><div id="mEigenNeu"></div></details></div>
       <div class="card"><div class="row" style="align-items:center"><label class="label" for="mLadenHeld" style="margin:0">Für wen?</label><select id="mLadenHeld" style="width:auto"></select>
         <span class="small mut">„Kaufen“ zieht das Geld des Helden ab, „Geben“ trägt es geschenkt ein. „Preis im Laden“ je nach Verfügbarkeit, leer = Standardpreis × Faktor (Konfiguration).</span></div></div>
       <div class="card" id="mLadenBrowser"></div>
@@ -257,11 +282,12 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="/common/common.js?v=@build.version@"></script>
+<script src="/common/erschwernis.js?v=@build.version@"></script>
 <script>
 /* ---------- Routing ---------- */
 function route(){const h=location.hash.slice(1)||'m-sound';$$('.view').forEach(v=>v.hidden=v.id!==h);
   $$('.side a[data-v]').forEach(a=>a.dataset.v===h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
-  ({'m-laden':mLadenView,'m-namen':namenView,'m-helden':loadHeroes,'m-freigaben':loadFg,'m-session':loadSession,'m-sessions':loadSessions,'m-spieler':loadAccounts,'m-termine':loadPolls,'m-config':loadCfg})[h]?.();if(h==='m-sound')setTimeout(fitLists,0);}
+  ({'m-laden':mLadenView,'m-encounter':encLaden,'m-namen':namenView,'m-helden':loadHeroes,'m-freigaben':loadFg,'m-session':loadSession,'m-sessions':loadSessions,'m-spieler':loadAccounts,'m-termine':loadPolls,'m-config':loadCfg})[h]?.();if(h==='m-sound')setTimeout(fitLists,0);}
 addEventListener('hashchange',route);
 
 /* ---------- Soundboard ---------- */
@@ -692,6 +718,7 @@ function sheetHtml(h,dialog){const s=h.sheet||{basis:{},sections:[],notizen:[]};
     <details open class="sec"><summary><b>Zusatzinfos</b> <span class="mut small">Prinzipientreue, Geiz, Eitelkeit … genauer beschrieben</span></summary><div class="exview"></div></details>`}
 function fillSheet(root,h){root.querySelectorAll(".hbild").forEach(b=>bildEditor(b,b.dataset.base));
   // Backgroundstory ist serverseitig bereinigt (jsoup Safelist)
+  queueMicrotask(()=>{const b='/api/heroes/'+encodeURIComponent(h.file);pdfAnlage(root.querySelector('.bgview'),b,'bg','Backgroundstory');pdfAnlage(root.querySelector('.exview'),b,'extra','Zusatzinfos')});
   bgEditor(root.querySelector('.bgview'),h.background,async html=>{await api('/api/heroes/'+encodeURIComponent(h.file)+'/bg',{method:'PUT',body:{bg:html}});h.background=html});
   bgEditor(root.querySelector('.exview'),h.extra,async html=>{await api('/api/heroes/'+encodeURIComponent(h.file)+'/extra',{method:'PUT',body:{extra:html}});h.extra=html},'Zusatzinfos');
   const sq=root.querySelector('.sq');sq.oninput=()=>{const q=sq.value.trim().toLowerCase();
@@ -786,7 +813,7 @@ let INI={kaempfer:[],runde:1,dran:'',hausregel:false};
 const iniWert=k=>(+k.basis||0)+(+k.wurf||0)+(+k.mod||0);
 /** Reihenfolge: höchste INI zuerst; Gleichstand: höhere Basis. Hausregel: genau umgekehrt (höchste INI zuletzt). */
 function iniReihe(){const r=[...INI.kaempfer].sort((a,b)=>iniWert(b)-iniWert(a)||(+b.basis||0)-(+a.basis||0)||String(a.name).localeCompare(b.name));return INI.hausregel?r.reverse():r}
-async function iniLaden(){if(cur==null)return;try{INI=await api('/api/sessions/'+cur+'/initiative')}catch(e){return}$('#iniHaus').checked=!!INI.hausregel;$('#iniRs').value=INI.rsModus||'gesamt';iniZeigen();iniHeldenSync()}
+async function iniLaden(){if(cur==null)return;try{INI=await api('/api/sessions/'+cur+'/initiative')}catch(e){return}$('#iniHaus').checked=!!INI.hausregel;$('#iniRs').value=INI.rsModus||'gesamt';iniZeigen();iniHeldenSync();encHolen()}
 const ZONEN={kopf:'Kopf',brust:'Brust',ruecken:'Rücken',bauch:'Bauch',linkerarm:'linker Arm',rechterarm:'rechter Arm',linkesbein:'linkes Bein',rechtesbein:'rechtes Bein'};
 const ZONEN_AN={kopf:'am Kopf',brust:'an der Brust',ruecken:'am Rücken',bauch:'am Bauch',linkerarm:'am linken Arm',rechterarm:'am rechten Arm',linkesbein:'am linken Bein',rechtesbein:'am rechten Bein'};
 const zonenText=z=>Object.entries(ZONEN).filter(([k])=>z[k]!=null).map(([k,n])=>n+' '+z[k]).join(', ');
@@ -930,9 +957,61 @@ async function mLadenView(){try{const l=await api('/api/laden');$('#mLadenStatus
       try{const r=await api('/api/heroes/'+encodeURIComponent(f)+'/ausruestung',{method:'POST',body:{name,anzahl,kaufen:!geschenkt}});toast(r.text);mLadenInv()}catch(x){toastErr(x.message)}},
     preisSetzen:async(name,preis)=>{try{const r=await api('/api/laden/preis',{method:'POST',body:{name,preis}});toast(r.text)}catch(x){toastErr(x.message)}}})}
   mLadenInv();koerbeLaden()}
+/* Eigene Gegenstände: anlegen, ändern, Anfragen der Spieler prüfen */
+let EIGEN=[],eigenEdit=null;
+async function mEigen(voll){try{EIGEN=await api('/api/eigen')}catch(e){return}
+  const anf=EIGEN.filter(x=>x.status==='angefragt'),box=$('#mEigenAnf');koerbeZahl();
+  const offen=new Set(anf.map(x=>String(x.id)));box.hidden=!anf.length;
+  if(!anf.length)box.innerHTML='';else{if(!box.querySelector('h3'))box.innerHTML='<h3>Eigene Gegenstände zur Freigabe</h3>';
+    box.querySelectorAll('[data-eganf]').forEach(d=>{if(!offen.has(d.dataset.eganf))d.remove()});
+    for(const x of anf){if(box.querySelector(`[data-eganf="${x.id}"]`))continue;const d=document.createElement('div');d.dataset.eganf=x.id;d.style.marginBottom='14px';
+      d.innerHTML=`<p><b>${esc(x.held||'')}</b> möchte ${x.anzahl}× <b>${esc(x.name)}</b>, hat ${esc(x.geldText||'?')}</p><div class="ef"></div><div class="row"><input type="text" class="eg-grund" placeholder="Begründung (optional)" style="flex:1" aria-label="Begründung der Ablehnung"><button class="btn sm" data-egab="${x.id}">Ablehnen</button></div>`;box.append(d);
+      eigenForm(d.querySelector('.ef'),{werte:x,meister:true,anzahl:true,abziehen:true,knopf:'Freigeben',senden:async v=>{const r=await api('/api/eigen/'+x.id+'/freigeben',{method:'POST',body:v});toast(r.text);await eigenNeuLaden()}})}}
+  const akt=EIGEN.filter(x=>x.status==='aktiv');
+  $('#mEigenListe').innerHTML=akt.length?`<div class="tw"><table class="small zebra"><thead><tr><th>Name</th><th>Art</th><th>TP</th><th>Gewicht</th><th>Preis</th><th>Laden</th><th></th></tr></thead><tbody>${akt.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.text?`<div class="mut">${esc(x.text)}</div>`:''}</td><td>${esc(x.art)}${x.art!=='Gegenstand'?' wie '+esc(x.basis):''}</td><td class="mono">${esc(x.tp||'')}</td><td class="mono">${x.gewicht} U</td><td class="mono">${kreuzerText(x.preis)}</td><td>${x.imladen?'ja':'nein'}</td>
+    <td class="nowrap"><button class="btn sm" data-eggeben="${x.id}" title="Dem oben gewählten Helden ohne Geldabzug geben">Geben</button> <button class="btn sm" data-egedit="${x.id}">Ändern</button> <button class="btn sm danger" data-egdel="${x.id}">Löschen</button></td></tr>`).join('')}</tbody></table></div><div id="mEigenEdit"></div>`:'<p class="mut">Noch keine.</p>'}
+async function eigenNeuLaden(){KAT=null;await katalogLaden();for(const k of KAT)k.kat=ladenKategorie(k);if($('#mLadenBrowser').ladenNeu)$('#mLadenBrowser').ladenNeu();await mEigen();mLadenInv()}
+function mEigenNeu(){eigenForm($('#mEigenNeu'),{meister:true,knopf:'Anlegen',senden:async d=>{const r=await api('/api/eigen',{method:'POST',body:d});toast(r.text);mEigenNeu();eigenNeuLaden()}})}
+$('#mEigenDet').ontoggle=()=>{if($('#mEigenDet').open&&!$('#mEigenNeu').innerHTML)mEigenNeu()};
+$('#mEigenAnf').onclick=async e=>{const b=e.target.closest('[data-egab]');if(!b)return;try{const r=await api('/api/eigen/'+b.dataset.egab+'/ablehnen',{method:'POST',body:{grund:b.closest('[data-eganf]').querySelector('.eg-grund').value.trim()}});toast(r.text);mEigen()}catch(x){toastErr(x.message)}};
+$('#mEigenListe').onclick=async e=>{const b=e.target.closest('button');if(!b||b.closest('#mEigenEdit'))return;try{
+  if(b.dataset.egdel){if(b.dataset.ask!=='1'){b.dataset.ask='1';b.textContent='Wirklich?';return}const r=await api('/api/eigen/'+b.dataset.egdel,{method:'DELETE'});toast(r.text);eigenNeuLaden()}
+  if(b.dataset.eggeben){const f=$('#mLadenHeld').value,x=EIGEN.find(y=>y.id===+b.dataset.eggeben);if(!f)return toast('Erst einen Helden wählen');const r=await api('/api/heroes/'+encodeURIComponent(f)+'/ausruestung',{method:'POST',body:{name:x.name,anzahl:1,kaufen:false}});toast(r.text);mLadenInv()}
+  if(b.dataset.egedit){const x=EIGEN.find(y=>y.id===+b.dataset.egedit);$('#mEigenEdit').innerHTML='<h4>'+esc(x.name)+' ändern</h4><div></div>';eigenForm($('#mEigenEdit div'),{werte:x,meister:true,knopf:'Speichern',senden:async d=>{const r=await api('/api/eigen/'+x.id,{method:'PUT',body:d});toast(r.text);eigenNeuLaden()}})}}catch(x){toastErr(x.message)}};
+let korbAnz=0;function koerbeZahl(){const n=korbAnz+EIGEN.filter(x=>x.status==='angefragt').length;$('#korbZahl').hidden=!n;$('#korbZahl').textContent=n}
+/* ---------- Encounter: Gegner samt Initiative vorbereiten ---------- */
+let ENC=[],encCur=null,encT=null;
+async function encHolen(){try{ENC=await api('/api/encounter')}catch(e){toastErr(e.message)}
+  $('#iniEnc').innerHTML=ENC.map(x=>`<option value="${x.id}">${esc(x.name)} (${x.gegner.length})</option>`).join('')||'<option value="">kein Encounter vorbereitet</option>'}
+async function encLaden(){await encHolen();if(encCur!=null&&!ENC.some(x=>x.id===encCur))encCur=null;if(encCur==null&&ENC[0])encCur=ENC[0].id;encZeigen(true)}
+const encX=()=>ENC.find(x=>x.id===encCur);
+function encZeigen(kopf){const x=encX();$('#encListe').innerHTML=ENC.map(e=>`<button class="chip${e.id===encCur?' on':''}" data-enc="${e.id}"${e.id===encCur?' aria-current="true"':''}>${e.id===encCur?'▸ ':''}${esc(e.name)} <span class="mut">${e.gegner.length}</span></button>`).join('')||'<span class="mut">Noch kein Encounter. Oben einen Namen eintragen und anlegen.</span>';
+  $('#encEdit').hidden=!x;if(!x)return;if(kopf){$('#encName').value=x.name;$('#encNotiz').value=x.notiz||''}
+  const l=[...x.gegner].sort((a,b)=>iniWert(b)-iniWert(a)||(+b.basis||0)-(+a.basis||0));
+  const num=(g,f,w,ph)=>`<td><input type="number" data-gf="${f}" value="${esc(g[f]??'')}" data-nostep style="width:${w}px" placeholder="${ph||''}"></td>`;
+  $('#encBody').innerHTML=l.map((g,i)=>`<tr data-g="${esc(g.id)}"><td class="mono">${i+1}</td><td><input type="text" data-gf="name" value="${esc(g.name)}" style="width:150px"></td>${num(g,'basis',60)}${num(g,'wurf',50,'W6')}${num(g,'mod',50,'0')}<td class="mono"><b>${g.wurf===''||g.wurf==null?'–':iniWert(g)}</b></td>${num(g,'le',60)}${num(g,'rs',50)}${num(g,'ws',50)}<td><input type="text" data-gf="notiz" value="${esc(g.notiz||'')}" style="width:160px"></td><td><button class="btn sm" data-gweg aria-label="${esc(g.name)} entfernen">✕</button></td></tr>`).join('')||'<tr><td colspan="11" class="empty">Noch keine Gegner.</td></tr>'}
+function encSpeichern(){const x=encX();if(!x)return;$('#encSt').textContent='speichert …';clearTimeout(encT);const k=JSON.parse(JSON.stringify(x));encT=setTimeout(async()=>{try{await api('/api/encounter/'+k.id,{method:'PUT',body:{name:k.name,notiz:k.notiz,gegner:k.gegner}});$('#encSt').textContent='gespeichert'}catch(e){$('#encSt').textContent='nicht gespeichert';toastErr(e.message)}},300)}
+$('#encForm').onsubmit=async e=>{e.preventDefault();try{const x=await api('/api/encounter',{method:'POST',body:{name:$('#encNeu').value.trim()}});$('#encNeu').value='';encCur=x.id;encLaden()}catch(z){toastErr(z.message)}};
+$('#encListe').onclick=e=>{const b=e.target.closest('[data-enc]');if(b){encCur=+b.dataset.enc;encZeigen(true)}};
+$('#encName').onchange=e=>{const v=e.target.value.trim();if(!v){e.target.value=encX().name;return toastErr('Der Encounter braucht einen Namen.')}encX().name=v;encZeigen();encSpeichern()};
+$('#encNotiz').onchange=e=>{encX().notiz=e.target.value.trim();encSpeichern()};
+$('#egAdd').onclick=()=>{const n=$('#egName').value.trim();if(!n)return toast('Erst einen Namen für den Gegner eintragen');const a=Math.max(1,Math.min(30,+$('#egAnz').value||1)),z=i=>$(i).value===''?'':+$(i).value;
+  for(let i=1;i<=a;i++)encX().gegner.push({id:iniId(),name:a>1?n+' '+i:n,basis:z('#egBas'),wurf:'',mod:'',le:z('#egLe'),rs:z('#egRs'),ws:z('#egWs'),notiz:''});$('#egName').value='';encZeigen();encSpeichern()};
+const encWurf=alle=>{let n=0;for(const g of encX().gegner)if(alle||g.wurf===''||g.wurf==null){g.wurf=1+Math.floor(Math.random()*6);n++}encZeigen();encSpeichern();toast(n?n+'× 1W6 gewürfelt':'Alle haben schon einen Wurf')};
+$('#egWurf').onclick=()=>encWurf(false);$('#egNeu').onclick=()=>encWurf(true);
+$('#encBody').addEventListener('change',e=>{const f=e.target.dataset.gf;if(!f)return;const g=encX().gegner.find(x=>x.id===e.target.closest('[data-g]').dataset.g);g[f]=f==='name'||f==='notiz'?e.target.value:e.target.value===''?'':+e.target.value;encZeigen();encSpeichern()});
+$('#encBody').addEventListener('click',e=>{if(!e.target.closest('[data-gweg]'))return;const x=encX(),id=e.target.closest('[data-g]').dataset.g;x.gegner=x.gegner.filter(g=>g.id!==id);encZeigen();encSpeichern()});
+$('#encKopie').onclick=async()=>{const x=encX();try{const n=await api('/api/encounter',{method:'POST',body:{name:x.name+' (Kopie)',notiz:x.notiz,gegner:x.gegner}});encCur=n.id;encLaden()}catch(e){toastErr(e.message)}};
+$('#encWeg').onclick=async()=>{const b=$('#encWeg');if(b.dataset.ask!=='1'){b.dataset.ask='1';b.textContent='Wirklich löschen?';setTimeout(()=>{b.dataset.ask='';b.textContent='Löschen'},4000);return}
+  b.dataset.ask='';b.textContent='Löschen';clearTimeout(encT);try{await api('/api/encounter/'+encCur,{method:'DELETE'});encCur=null;encLaden()}catch(e){toastErr(e.message)}};
+$('#iniEncGo').onclick=async()=>{const id=+$('#iniEnc').value;await encHolen();const x=ENC.find(e=>e.id===id);if(!x)return toast('Erst im Menü „Encounter“ einen vorbereiten');if(!x.gegner.length)return toast('„'+x.name+'“ hat noch keine Gegner');$('#iniEnc').value=id;
+  for(const g of x.gegner)INI.kaempfer.push({id:iniId(),name:g.name,held:false,basis:+g.basis||0,wurf:g.wurf??'',mod:g.mod??'',le:g.le??'',leMax:g.le??'',rs:+g.rs||0,ws:g.ws??'',notiz:g.notiz||''});
+  iniZeigen();iniSpeichern();toast(x.name+': '+x.gegner.length+' Gegner dazugenommen'+(x.notiz?' · '+x.notiz:''))};
+/* Erschwernisse */
+$('#ersDet').ontoggle=()=>{if(!$('#ersDet').open)return;if($('#ersBox').ersNeu)$('#ersBox').ersNeu();else ersOeffnen($('#ersBox'),{helden:sessHeroes,probe:n=>{$('#pmod').value=n;$('#pmod').oninput()}})};
 /* Warenkörbe der Spieler: Preise je Position ändern (nur für diesen Korb), Artikel entfernen, freigeben oder ablehnen */
 async function koerbeLaden(){let l;try{l=await api('/api/warenkoerbe')}catch(e){$('#mKoerbe').innerHTML='<p class="mut">'+esc(e.message)+'</p>';return}
-  $('#korbZahl').hidden=!l.length;$('#korbZahl').textContent=l.length;
+  korbAnz=l.length;mEigen();
   if(!l.length){$('#mKoerbe').innerHTML='<h3>Warenkörbe zur Freigabe</h3><p class="mut">Keine offenen Warenkörbe.</p>';return}
   $('#mKoerbe').innerHTML='<h3>Warenkörbe zur Freigabe</h3>'+l.map(k=>`<div class="korb" data-korb="${k.id}" style="margin-bottom:14px">
     <div class="spread"><b>${esc(k.held)}</b><span class="small mut">gesendet ${esc(k.gesendet||'')}</span></div>
