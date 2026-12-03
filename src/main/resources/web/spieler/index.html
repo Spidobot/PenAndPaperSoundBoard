@@ -79,7 +79,7 @@ html,body{margin:0}
 
   <!-- Meine Helden -->
   <div id="s-mine" hidden>
-    <div class="spread" style="margin-bottom:14px"><div class="row"><button class="btn sm" data-go="s-home">← Zurück</button><h1>Meine Helden</h1></div><button class="btn pri" id="newDraft">✦ Neuer Held</button></div>
+    <div class="spread" style="margin-bottom:14px"><div class="row"><button class="btn sm" data-go="s-home">← Zurück</button><h1>Meine Helden</h1></div><div class="row"><button class="btn" id="jarNeu" hidden>✦ In der Helden-Software erstellen <span class="small mut">(Test)</span></button><button class="btn pri" id="newDraft">✦ Neuer Held</button></div></div>
     <div class="card" id="draftBox" hidden style="margin-bottom:14px"><h3>In Arbeit <span class="small mut">(noch nicht an den Meister geschickt)</span></h3><div class="list" id="draftList"></div></div>
     <form class="card" id="upForm" hidden style="margin-bottom:14px"><h3>Helden-XML hochladen</h3>
       <p class="small mut">Ein Held aus der Helden-Software (Datei → Exportieren/Speichern als XML). Der Meister bekommt ihn wie einen neu erstellten.</p>
@@ -163,6 +163,24 @@ async function loadDrafts(){let ds;try{ds=await api('/api/drafts')}catch(e){retu
   $('#draftList').innerHTML=ds.map(d=>`<div class="item"><div><b>${esc(d.name)}</b> <span class="pill ${d.status==='gesendet'?'ok':''}">${d.status==='gesendet'?'beim Meister':d.haupt?'Werte':'Rasse/Kultur/Profession'}</span><div class="small mut">zuletzt ${esc(d.updated)}</div></div>
     <div class="row">${d.status==='gesendet'?'':`<button class="btn sm pri" data-open="${d.id}">Weiter</button>`}<button class="btn sm danger" data-del="${d.id}">Löschen</button></div></div>`).join('')
     ||'<p class="mut">Noch kein Entwurf. Mit „Neuer Held“ geht es los.</p>'}
+/* Erschaffungsdialog der helden.jar als Fernbild, Größe folgt dem Browserfenster */
+let jarRfb=null,jarTakt=null;
+async function jarStand(){try{const r=await api('/api/erschaffer');$('#jarNeu').hidden=!r.da;if(r.fertig){toast(r.fertig+' ist fertig und liegt beim Meister.');jarZu();loadMine()}return r}catch(e){toastErr(e.message);return{}}}
+function jarZu(){clearInterval(jarTakt);const r=jarRfb;jarRfb=null;if(r)r.disconnect();const b=$('#jarBox');if(b)b.remove();document.body.style.overflow=''}
+async function jarOeffnen(){
+  const b=document.createElement('div');b.id='jarBox';b.style.cssText='position:fixed;inset:0;z-index:500;background:#222;display:flex;flex-direction:column';
+  b.innerHTML='<div class="row" style="padding:6px 10px;align-items:center;margin:0"><b>Heldenerschaffung (Helden-Software)</b><span class="small mut" id="jarTxt">startet …</span><span style="flex:1"></span><button class="btn sm" id="jarVerw">Von vorn beginnen</button><button class="btn sm" id="jarAus">Schließen</button></div><div id="jarBild" style="flex:1;min-height:0;min-width:0;overflow:hidden"></div>';
+  document.body.append(b);document.body.style.overflow='hidden';
+  $('#jarAus').onclick=jarZu;
+  $('#jarVerw').onclick=async e=>{const k=e.target;if(k.dataset.ask!=='1'){k.dataset.ask='1';k.textContent='Wirklich? Der Zwischenstand ist dann weg.';return}try{await api('/api/erschaffer/neu',{method:'POST'});jarZu();jarOeffnen()}catch(x){toastErr(x.message)}};
+  try{await api('/api/erschaffer/start',{method:'POST'});const{default:RFB}=await import('/novnc/core/rfb.js');if(!document.body.contains(b))return;
+    const r=jarRfb=new RFB($('#jarBild'),(location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/erschaffer/ws');
+    r.resizeSession=true;r.scaleViewport=false;r.background='#222';
+    r.addEventListener('connect',()=>{$('#jarTxt').textContent='Zwischenstand wird ab der Werteverteilung alle 10 Sekunden gesichert.';r.focus()});
+    r.addEventListener('disconnect',async()=>{if(jarRfb!==r)return;const s=await jarStand();if(!s.fertig&&$('#jarTxt'))$('#jarTxt').textContent='Verbindung beendet. Schließen und neu öffnen.'});
+    jarTakt=setInterval(jarStand,15000);
+  }catch(e){toastErr(e.message);jarZu()}}
+$('#jarNeu').onclick=jarOeffnen;
 $('#newDraft').onclick=async()=>{try{const r=await api('/api/drafts',{method:'POST'});location.hash='d-'+r.id}catch(e){toastErr(e.message)}};
 let delAsk=null;
 $('#draftList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
@@ -397,7 +415,7 @@ document.addEventListener('change',e=>{const i=e.target.closest&&e.target.closes
 
 /* ---------- Meine Helden ---------- */
 let mine=[];
-async function loadMine(){try{[mine,me]=await Promise.all([api('/api/myheroes'),api('/api/me')])}catch(e){return toastErr(e.message)}$('#mineSheet').hidden=true;$('#upForm').hidden=!me.canUpload;
+async function loadMine(){if($("#jarNeu").hidden&&me)jarStand();try{[mine,me]=await Promise.all([api('/api/myheroes'),api('/api/me')])}catch(e){return toastErr(e.message)}$('#mineSheet').hidden=true;$('#upForm').hidden=!me.canUpload;
   $('#mineList').innerHTML=mine.map(h=>`<div class="item"><div><b>${esc(h.name)}</b> <span class="pill" title="Abenteuerpunkte gesamt">${fmtAp(h.ap)}</span> <span class="small mut">${esc(h.rasse)} · ${esc(h.profession)}</span><div class="small mut">beim Meister seit ${esc(h.received)}</div></div>
     <div class="row"><span class="pill ${h.status==='neu'?'warn':'ok'}">${h.status==='neu'?'wartet auf den Meister':esc(h.status)}</span><button class="btn sm" data-h="${esc(h.file)}">Ansehen</button><button class="btn sm" data-bg="${esc(h.file)}">Backgroundstory</button><button class="btn sm" data-ex="${esc(h.file)}">Zusatzinfos</button><button class="btn sm" data-bild="${esc(h.file)}">Bild</button>${h.status==='neu'?'':`<button class="btn sm" data-aus="${esc(h.file)}">Ausrüstung</button>`}<a class="btn sm" href="/api/myheroes/${encodeURIComponent(h.file)}/xml">XML</a>${pdfLink('/api/myheroes/'+encodeURIComponent(h.file),'pdfbg-'+esc(h.file).replace(/\W/g,'_'),me&&me.email)}${h.status==='neu'?'':`<button class="btn sm pri" data-adv="${esc(h.file)}">Steigern</button>`}${h.delAnfrage?`<span class="pill warn">Löschen angefragt</span><button class="btn sm" data-delzurueck="${h.delAnfrage}" data-file="${esc(h.file)}">Anfrage zurückziehen</button>`:`<button class="btn sm danger" data-hdel="${esc(h.file)}">${h.status==='neu'?'Zurückziehen':'Löschen anfragen'}</button>`}</div></div>`).join('')
     ||'<p class="mut">Noch keine Helden beim Meister.</p>'}

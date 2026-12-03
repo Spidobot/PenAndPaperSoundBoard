@@ -13,6 +13,8 @@ if [ "$(id -u)" = "0" ]; then
   chown -R "$PUID:$PGID" /data/home /data/jar /data/db 2>/dev/null || true
   find /data -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} + 2>/dev/null || true
   find /data/helden -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} + 2>/dev/null || true
+  # Erschaffungsdialog der helden.jar im Browser (braucht root nur zum Wechsel auf eigene Benutzer)
+  /app/erschaffer.sh &
   exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
     java -Djava.awt.headless=true -Duser.home=/data/home -jar /app/heldenhort.jar
 fi

@@ -643,21 +643,9 @@ public final class App {
             if (f == null) throw new IllegalArgumentException("Es wurde keine Datei mitgeschickt. Bitte eine XML-Datei auswählen.");
             if (f.size() > 5_000_000) throw new IllegalArgumentException("Die Datei ist größer als 5 MB. Eine Helden-XML ist normalerweise viel kleiner, ist es die richtige Datei?");
             byte[] xml = f.content().readAllBytes();
-            Map<String, Object> h;
-            try { h = Heroes.parse(xml); } catch (Exception e) { throw new IllegalArgumentException("Keine lesbare Helden-XML: " + e.getMessage()); }
-            String name = str(h.get("name"));
-            if (name.isEmpty()) throw new IllegalArgumentException("In der XML steht kein Heldenname. Ist das wirklich ein Held aus der Helden-Software?");
-            Path tmp = Files.createTempFile("upload", ".xml");
-            try { Files.write(tmp, xml); advance.probe(tmp); }
-            catch (Exception e) { throw new IllegalArgumentException("Die helden.jar kann diesen Helden nicht laden: " + e.getMessage()); }
-            finally { Files.deleteIfExists(tmp); }
-            String file = heroes.save(name, str(a.get("name")), ((Number) a.get("id")).longValue(), xml, "");
-            int mgs = approvalFromXml(db, mail, file, name, str(a.get("name")), a.get("id"), h);
-            if (mgs == 0 && autoUebernehmen(db)) db.exec("UPDATE hero SET status='übernommen' WHERE file=?", file);
-            mail.notifyMeister("Held hochgeladen: " + name, a.get("name") + " hat den Helden „" + name + "“ als XML hochgeladen.\nDatei: " + heroes.dir().resolve(file)
-                    + (mgs > 0 ? "\n\n" + mgs + " Punkt(e) brauchen deine Meistergenehmigung, siehe „Freigaben“." : ""));
-            ctx.json(Map.of("file", file));
+            ctx.json(Map.of("file", heldAnnehmen(db, mail, heroes, advance, a, xml, "als XML hochgeladen")));
         });
+        new Fernbild(accounts, (a, xml) -> heldAnnehmen(db, mail, heroes, advance, a, xml, "in der Helden-Software im Browser erstellt")).routes(s);
 
         // Regel-Info zu Vor-/Nachteilen/SF: eigener Text des Meisters (die helden.jar liefert keine Beschreibungen)
         // Regeltexte aus /data/regeln/*.json (per FTP abgelegt, nie im Repo). Der Text des Meisters hat Vorrang und steht oben.
@@ -1104,6 +1092,24 @@ Icons: Icons8 (icons8.com).""";
         return out;
     }
 
+    /** Fertige Helden-XML eines Spielers prüfen, speichern und dem Meister melden (Hochladen, Erschaffungsdialog). */
+    static String heldAnnehmen(Db db, Mail mail, Heroes heroes, Advance advance, Map<String, Object> a, byte[] xml, String wie) throws Exception {
+        Map<String, Object> h;
+        try { h = Heroes.parse(xml); } catch (Exception e) { throw new IllegalArgumentException("Keine lesbare Helden-XML: " + e.getMessage()); }
+        String name = str(h.get("name"));
+        if (name.isEmpty()) throw new IllegalArgumentException("In der XML steht kein Heldenname. Ist das wirklich ein Held aus der Helden-Software?");
+        Path tmp = Files.createTempFile("upload", ".xml");
+        try { Files.write(tmp, xml); advance.probe(tmp); }
+        catch (Exception e) { throw new IllegalArgumentException("Die helden.jar kann diesen Helden nicht laden: " + e.getMessage()); }
+        finally { Files.deleteIfExists(tmp); }
+        String file = heroes.save(name, str(a.get("name")), ((Number) a.get("id")).longValue(), xml, "");
+        int mgs = approvalFromXml(db, mail, file, name, str(a.get("name")), a.get("id"), h);
+        if (mgs == 0 && autoUebernehmen(db)) db.exec("UPDATE hero SET status='übernommen' WHERE file=?", file);
+        mail.notifyMeister("Neuer Held: " + name, a.get("name") + " hat den Helden „" + name + "“ " + wie + ".\nDatei: " + heroes.dir().resolve(file)
+                + (mgs > 0 ? "\n\n" + mgs + " Punkt(e) brauchen deine Meistergenehmigung, siehe „Freigaben“." : ""));
+        return file;
+    }
+
     static String now() { return java.time.LocalDateTime.now().format(Heroes.TS); }
 
     static Object me(Accounts accounts, Context ctx) { return accounts.current(ctx).get("id"); }
@@ -1128,6 +1134,7 @@ Icons: Icons8 (icons8.com).""";
         return Javalin.create(c -> {
             c.staticFiles.add(dir, Location.CLASSPATH);
             c.staticFiles.add(f -> { f.hostedPath = "/common"; f.directory = "/web/common"; f.location = Location.CLASSPATH; });
+            if (Files.isDirectory(Path.of("/usr/share/novnc/core"))) c.staticFiles.add(f -> { f.hostedPath = "/novnc"; f.directory = "/usr/share/novnc"; f.location = Location.EXTERNAL; });
             c.http.maxRequestSize = maxRequest;
             c.jetty.multipartConfig.maxFileSize(maxRequest, io.javalin.config.SizeUnit.BYTES);
             c.jetty.multipartConfig.maxTotalRequestSize(maxRequest, io.javalin.config.SizeUnit.BYTES);
