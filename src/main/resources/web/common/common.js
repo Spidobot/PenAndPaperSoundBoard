@@ -22,7 +22,7 @@ async function api(path,opt={}){
 const mmss=s=>!isFinite(s)?'--:--':String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
 /** Geführte Waffen mit Kampftechnik: grün = erlernt, rot = nicht erlernt (nur ersatzweise und erschwert, laut Regelwerk) */
 function waffenBox(h){const w=h.waffen||[],r=h.ruestung||[];if(!w.length&&!r.length)return'';
-  return `<details open class="sec"><summary><b>Waffen, Rüstung und Voraussetzungen</b> <span class="mut small">${w.length+r.length}</span></summary><ul class="waffen">${r.length?`<li class="${h.ruestungOk?'ja':'nein'}"><b>Rüstung:</b> ${r.map(esc).join(', ')}<div class="${h.ruestungOk?'small mut':'fehlt'}">${esc(h.ruestungInfo||'')}</div></li>`:''}${w.map(x=>`<li class="${x.fehlt||x.links_fehlt||(x.probleme&&x.probleme.length)?'nein':'ja'}"><b>${esc(x.waffe)}</b> · ${esc(x.talent)}${x.taw!=null?` (TaW ${x.taw})`:''}
+  return `<details open class="sec"><summary><b>Waffen, Rüstung und Voraussetzungen</b> <span class="mut small">${w.length+r.length}</span></summary><ul class="waffen">${r.length?`<li class="${h.ruestungOk?'ja':'nein'}"><b>Rüstung:</b> ${r.map(esc).join(', ')}<div class="${h.ruestungOk?'small mut':'fehlt'}">${esc(h.ruestungInfo||'')}</div></li>`:''}${w.map(x=>`<li class="${x.fehlt||x.links_fehlt||(x.probleme&&x.probleme.length)?'nein':'ja'}"><b>${esc(x.eigen||x.waffe)}</b>${x.eigen?` <span class="small mut">(wie ${esc(x.waffe)})</span>`:''} · ${esc(x.talent)}${x.taw!=null?` (TaW ${x.taw})`:''}
     ${x.fehlt?`<div class="fehlt">${esc(x.fehlt)}</div>`:''}${x.links_fehlt?`<div class="fehlt">${esc(x.links_fehlt)}</div>`:''}
     ${(x.probleme||[]).map(p=>`<div class="fehlt">✘ ${esc(p)}</div>`).join('')}${(x.hinweise||[]).map(p=>`<div class="ok small">✔ ${esc(p)}</div>`).join('')}
     ${x.besonderheiten?`<div class="small mut">Besonderheiten laut ${esc(x.arsenal||'Arsenal')}: ${esc(x.waffenmeister?x.besonderheiten.slice(0,x.besonderheiten.indexOf(x.waffenmeister.split(' (gilt nur')[0])).trim()||'–':x.besonderheiten)}</div>`:''}${x.waffenmeister?`<div class="small mut">Waffenmeister: ${esc(x.waffenmeister)}</div>`:''}${x.ersatz?`<div class="small mut">Ersatzweise verwendbar: ${esc(x.ersatz)}${x.quelle?' · '+esc(x.quelle):''}</div>`:''}</li>`).join('')}</ul></details>`}
@@ -222,6 +222,11 @@ function pdfAnlage(root,base,art,label){const u=base+'/textpdf/'+art;const el=do
   load()}
 /** Formular für einen eigenen Gegenstand (nicht im Laden). opt: {werte, knopf, meister, anzahl, abziehen, senden(daten)} */
 const EIGENART=[['','einfacher Gegenstand'],['Nahkampfwaffe','Nahkampfwaffe'],['Fernkampfwaffe','Fernkampfwaffe'],['Schild','Schild'],['Rüstung','Rüstung']];
+const WERTFELDER=[
+  ['Nahkampfwaffe',[['nk_tp','TP'],['nk_at','WM AT'],['nk_pa','WM PA'],['nk_ini','INI'],['nk_bf','BF'],['nk_kkab','TP/KK ab'],['nk_kkstufe','je'],['nk_dk','DK'],['nk_laenge','Länge']]],
+  ['Fernkampfwaffe',[['fk_tp','TP'],['fk_laden','Laden'],['fk_e0','sehr nah'],['fk_e1','nah'],['fk_e2','mittel'],['fk_e3','weit'],['fk_e4','sehr weit'],['fk_m0','TP sehr nah'],['fk_m1','TP nah'],['fk_m2','TP mittel'],['fk_m3','TP weit'],['fk_m4','TP sehr weit']]],
+  ['Schild',[['sc_at','WM AT'],['sc_pa','WM PA'],['sc_ini','INI'],['sc_bf','BF']]],
+  ['Rüstung',[['ru_rs','RS'],['ru_be','BE'],['ru_kopf','Kopf'],['ru_brust','Brust'],['ru_ruecken','Rücken'],['ru_bauch','Bauch'],['ru_linkerarm','Arm li.'],['ru_rechterarm','Arm re.'],['ru_linkesbein','Bein li.'],['ru_rechtesbein','Bein re.']]]];
 let eigenNr=0;
 async function eigenForm(root,opt){await katalogLaden();const v=opt.werte||{},id='eg'+(++eigenNr);
   const artVon=EIGENART.slice(1).map(x=>x[0]).find(a=>(v.art||'').includes(a))||'';
@@ -229,25 +234,41 @@ async function eigenForm(root,opt){await katalogLaden();const v=opt.werte||{},id
     <div class="field"><label class="label">Name<br><input type="text" data-f="name" maxlength="80" value="${esc(v.name||'')}" placeholder="z. B. Familienerbstück" style="width:210px"></label></div>
     <div class="field"><label class="label">Art<br><select data-f="art" style="width:auto">${EIGENART.map(([k,t])=>`<option value="${k}"${k===artVon?' selected':''}>${t}</option>`).join('')}</select></label></div>
     <div class="field" data-b><label class="label">Werte wie<br><input type="text" data-f="basis" list="${id}" value="${esc(artVon?v.basis||'':'')}" placeholder="z. B. Säbel" style="width:170px"></label><datalist id="${id}"></datalist></div>
-    <div class="field" data-tp><label class="label">eigene TP<br><input type="text" data-f="tp" value="${esc(v.tp||'')}" placeholder="wie Vorlage" style="width:100px"></label></div>
-    <div class="field"><label class="label">Preis je Stück<br><input type="text" data-f="preis" value="${v.preis!=null?esc(kreuzerText(v.preis)):''}" placeholder="z. B. 3D 5S" style="width:100px"></label></div>
+        <div class="field"><label class="label">Preis je Stück<br><input type="text" data-f="preis" value="${v.preis!=null?esc(kreuzerText(v.preis)):''}" placeholder="z. B. 3D 5S" style="width:100px"></label></div>
     <div class="field"><label class="label">Gewicht (Unzen)<br><input type="number" data-f="gewicht" data-nostep min="0" step="any" value="${esc(v.gewicht??'')}" placeholder="40 = 1 Stein" style="width:110px"></label></div>
     ${opt.anzahl?`<div class="field"><label class="label">Anzahl<br><input type="number" data-f="anzahl" data-nostep min="1" value="${esc(v.anzahl||1)}" style="width:70px"></label></div>`:''}</div>
+    <div data-werte></div>
+    <div class="field"><label class="label">Bedingungen</label><div data-bed></div><button type="button" class="btn sm" data-bedneu>+ Bedingung</button></div>
     <div class="field"><label class="label">Beschreibung<br><input type="text" data-f="text" maxlength="500" value="${esc(v.text||'')}" placeholder="optional" style="width:min(100%,520px)"></label></div>
-    <div class="row">${opt.meister?`<label class="small"><input type="checkbox" data-f="imladen"${v.imladen===0||opt.abziehen?'':' checked'}> im Laden anbieten</label>`:''}
+    <div class="row">${opt.meister&&!opt.fest?`<label class="small"><input type="checkbox" data-f="imladen"${v.imladen===0||opt.abziehen?'':' checked'}> im Laden anbieten</label>`:''}
       ${opt.abziehen?'<label class="small"><input type="checkbox" data-f="abziehen" checked> Preis vom Geld des Helden abziehen</label>':''}
       <button type="button" class="btn sm pri" data-egok>${esc(opt.knopf)}</button></div>`;
-  const f=n=>root.querySelector(`[data-f="${n}"]`),zeig=()=>{const a=f('art').value;root.querySelector('[data-b]').hidden=!a;root.querySelector('[data-tp]').hidden=a!=='Nahkampfwaffe';
+  const f=n=>root.querySelector(`[data-f="${n}"]`),zeig=()=>{const a=f('art').value;root.querySelector('[data-b]').hidden=!a;
     root.querySelector('datalist').innerHTML=a?KAT.filter(k=>!k.eigenId&&k.art.includes(a)).map(k=>`<option value="${esc(k.name)}">`).join(''):''};
-  f('art').onchange=zeig;zeig();
+  // Werte: leer = wie Vorlage (Vorlagenwert steht grau im Feld)
+  const W={...(v.werte||{})};if(v.tp)W.nk_tp=v.tp;let wNr=0;
+  const werteZeigen=async()=>{const nr=++wNr,el=root.querySelector('[data-werte]'),a=f('art').value,bn=f('basis').value.trim(),k=KAT.find(x=>x.name===bn);
+    el.querySelectorAll('[data-w]').forEach(i=>{if(i.value==='')delete W[i.dataset.w];else W[i.dataset.w]=i.value});
+    if(!a||!k){el.innerHTML='';return}
+    let vw={};try{vw=await api('/api/vorlagewerte?name='+encodeURIComponent(bn))}catch(e){}if(nr!==wNr)return;
+    el.innerHTML=WERTFELDER.filter(g=>k.art.replace('Parierwaffe','Schild').includes(g[0])).map(([art,fs])=>`<div class="field"><label class="label">Werte ${art}</label><div class="row" style="align-items:end">${fs.map(([key,t])=>`<label class="small">${t}<br><input ${/_tp$|_dk$/.test(key)?'type="text" data-txt':'type="number" data-nostep'} data-w="${key}" value="${esc(W[key]??'')}" placeholder="${esc(vw[key]??'Vorlage')}" style="width:74px"></label>`).join('')}</div></div>`).join('')+'<p class="small mut">Leer gelassen gilt der Wert der Vorlage (grau). '+(k.art.includes('Rüstung')?'Nur RS geändert: Alle geschützten Zonen ändern sich um dieselbe Differenz.':'')+'</p>'};
+  const bedZeile=b=>{const d=document.createElement('div');d.className='row bedz';d.style.alignItems='center';
+    d.innerHTML=`<span class="small">ab</span><select data-be style="width:auto" aria-label="Eigenschaft">${['MU','KL','IN','CH','FF','GE','KO','KK'].map(e=>`<option${e===(b.eig||'KK')?' selected':''}>${e}</option>`).join('')}</select><input type="number" data-bm data-nostep min="1" max="40" value="${esc(b.min??'')}" style="width:64px" aria-label="Mindestwert">
+      <select data-bw style="width:auto" aria-label="Wirkung">${[['einhaendig','einhändig führbar'],['fuehrbar','überhaupt führbar'],['text','gilt:']].map(([x,t])=>`<option value="${x}"${x===b.wirkung?' selected':''}>${t}</option>`).join('')}</select><input type="text" data-bt maxlength="200" value="${esc(b.text||'')}" placeholder="Zusatz" style="width:220px" aria-label="Zusatz"><button type="button" class="btn sm" aria-label="Bedingung entfernen">✕</button>`;
+    d.querySelector('button').onclick=()=>d.remove();root.querySelector('[data-bed]').append(d)};
+  (W.bed||[]).forEach(bedZeile);root.querySelector('[data-bedneu]').onclick=()=>bedZeile({});
+  f('art').onchange=()=>{zeig();werteZeigen()};f('basis').addEventListener('change',werteZeigen);zeig();werteZeigen();
+  if(opt.fest){f('art').disabled=f('basis').disabled=true}
   f('basis').onchange=()=>{const k=KAT.find(x=>x.name===f('basis').value);if(!k)return;if(!f('gewicht').value)f('gewicht').value=k.gewicht;if(!f('preis').value)f('preis').value=kreuzerText(k.preis)};
   root.querySelector('[data-egok]').onclick=async()=>{const a=f('art').value,p=preisText(f('preis').value);
     if(!f('name').value.trim())return toastErr('Der Gegenstand braucht einen Namen.');
     if(a&&!f('basis').value.trim())return toastErr('Bitte bei „Werte wie“ eine Vorlage wählen, z. B. bei einer Nahkampfwaffe „Säbel“.');
     if(p==null||Number.isNaN(p))return toastErr('Preis fehlt oder ist nicht lesbar. Beispiele: „3D 5S“, „8H“, „0K“.');
     if(f('gewicht').value==='')return toastErr('Gewicht in Unzen fehlt (40 Unzen = 1 Stein).');
-    const d={name:f('name').value.trim(),basis:a?f('basis').value.trim():'',tp:a==='Nahkampfwaffe'?f('tp').value.trim():'',preis:p,gewicht:+f('gewicht').value,text:f('text').value.trim()};
-    if(f('anzahl'))d.anzahl=+f('anzahl').value||1;if(f('imladen'))d.imladen=f('imladen').checked;if(f('abziehen'))d.abziehen=f('abziehen').checked;
+    const d={name:f('name').value.trim(),basis:a||opt.fest?f('basis').value.trim():'',tp:'',werte:{},preis:p,gewicht:+f('gewicht').value,text:f('text').value.trim()};
+    root.querySelectorAll('[data-w]').forEach(i=>{if(i.value==='')return;if(i.dataset.w==='nk_tp')d.tp=i.value.trim();else d.werte[i.dataset.w]=i.dataset.txt!==undefined?i.value.trim():+i.value});
+    d.werte.bed=[...root.querySelectorAll('.bedz')].map(r=>({eig:r.querySelector('[data-be]').value,min:+r.querySelector('[data-bm]').value,wirkung:r.querySelector('[data-bw]').value,text:r.querySelector('[data-bt]').value.trim()}));
+    if(opt.fest&&!a)d.basis=v.basis;if(f('anzahl'))d.anzahl=+f('anzahl').value||1;if(f('imladen'))d.imladen=f('imladen').checked;if(f('abziehen'))d.abziehen=f('abziehen').checked;
     try{await opt.senden(d)}catch(x){toastErr(x.message)}}}
 
 /* ---------- Ausrüstung & Laden (Meister und Spieler) ----------
@@ -278,10 +299,10 @@ function ausrHtml(z,meister,ohneEinkauf,setId){
       ${z.sets.length<3?'<button class="btn sm" data-aw-op="kopie">Neues Set als Kopie des getragenen</button><button class="btn sm" data-aw-op="neu">Neues leeres Set</button>':'<span class="small mut">Drei Sets sind das Maximum der helden.jar.</span>'}</div>
     <h4>${set.aktiv?'Angelegt':'Im Set „'+esc(set.name)+'“'}</h4><div class="tw"><table class="small zebra"><tbody>${slots.map(slotZeile).join('')}<tr><td><b>Kleidung</b></td><td>${set.kleidung.map(k=>`${esc(k)} <button class="btn sm" data-aw-kl="${esc(k)}" aria-label="${esc(k)} aus dem Set nehmen">✕</button>`).join(' ')||'<span class="mut">nichts</span>'}</td>
       <td>${(c=>c.length?`<select class="aw-kl" aria-label="Kleidung wählen">${c.map(i=>`<option>${esc(i.name)}</option>`).join('')}</select> <button class="btn sm" data-aw-klan>Dazu</button>`:'<span class="small mut">nichts Passendes im Gepäck</span>')(z.inventar.filter(i=>i.art==='Gegenstand'&&!set.kleidung.includes(i.name)))}</td></tr></tbody></table></div>
-    <h4>Im Gepäck</h4><div class="tw"><table class="small zebra"><thead><tr><th>Gegenstand</th><th>Anzahl</th><th>Gewicht</th><th>Wert</th><th></th></tr></thead><tbody>
-      ${z.inventar.map(i=>`<tr data-item="${esc(i.name)}"><td>${esc(i.name)} <span class="small mut">${i.eigen?'eigen'+(i.art!=='Gegenstand'?', Werte wie '+esc(i.basis):''):esc(i.art)}</span>${i.text?`<div class="small mut">${esc(i.text)}</div>`:''}</td><td class="mono">${i.anzahl}</td>
+    <h4>Im Gepäck</h4><div class="aw-editbox"></div><div class="tw"><table class="small zebra"><thead><tr><th>Gegenstand</th><th>Anzahl</th><th>Gewicht</th><th>Wert</th><th></th></tr></thead><tbody>
+      ${z.inventar.map(i=>`<tr data-item="${esc(i.name)}"><td>${esc(i.name)} <span class="small mut">${i.eigen?'eigen'+(i.art!=='Gegenstand'?', Werte wie '+esc(i.basis):''):esc(i.art)}</span>${i.text?`<div class="small mut">${esc(i.text)}</div>`:''}${(i.bed||[]).map(b=>`<div class="small ${b.ok?'ok':'fehlt'}">${b.ok?'✔':'✘'} ${esc(b.text)}</div>`).join('')}</td><td class="mono">${i.anzahl}</td>
         <td class="mono small">${i.gewicht!=null?Math.round(i.gewicht*i.anzahl)+' U':''}</td><td class="mono small">${i.preis!=null?kreuzerText(i.preis*i.anzahl):''}</td>
-        <td class="nowrap"><button class="btn sm" data-aw-weg="1" title="einen weniger">−1</button>${i.anzahl>1?`<button class="btn sm" data-aw-weg="${i.anzahl}">alle weg</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nichts im Gepäck.</td></tr>'}</tbody></table></div>
+        <td class="nowrap"><button class="btn sm" data-aw-edit>${meister?'Bearbeiten':'Änderung beantragen'}</button> <button class="btn sm" data-aw-weg="1" title="einen weniger">−1</button>${i.anzahl>1?`<button class="btn sm" data-aw-weg="${i.anzahl}">alle weg</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nichts im Gepäck.</td></tr>'}</tbody></table></div>
 `;
   const teilEinkauf=`    <h4>${meister?'Gegenstand eintragen':'Einkaufen'}</h4>
     ${meister||laden.offen?`<div class="row" style="align-items:center"><input type="text" class="aw-neu" list="katlist" placeholder="Gegenstand suchen, z. B. Pfeil, Wolldecke" style="width:280px" aria-label="Gegenstand">
@@ -315,6 +336,12 @@ async function ausrOeffnen(root,base,meister,ohneEinkauf){let z,setId=null;
       if(ok&&op==='anziehen'&&typeof iniHeldenSync==='function')iniHeldenSync()}
     if(b.dataset.awKl)senden({setOp:'kleidung',set:aktSet(),item:b.dataset.awKl,an:false});
     if(b.dataset.awKlan!==undefined)senden({setOp:'kleidung',set:aktSet(),item:root.querySelector('.aw-kl').value,an:true});
+    if(b.dataset.awEdit!==undefined){const n=b.closest('[data-item]').dataset.item,box=root.querySelector('.aw-editbox');
+      try{const w=await api(base+'/gegenstand?name='+encodeURIComponent(n));box.innerHTML=`<div class="card"><div class="spread"><h4>${esc(n)} ${meister?'bearbeiten':'ändern lassen'}</h4><button class="btn sm" data-aw-editzu>Schließen</button></div><p class="small mut">${w.name===w.basis?'Braucht einen eigenen Namen, das Original im Laden bleibt unverändert. ':'Eigene Gegenstände gelten für alle Helden, die sie haben. '}${meister?'':'Der Meister muss zustimmen.'}</p><div class="ef"></div></div>`;
+        await eigenForm(box.querySelector('.ef'),{werte:w,anzahl:w.name===w.basis,fest:true,knopf:meister?'Speichern':'An den Meister schicken',senden:async d=>{d.aendert=n;if(!d.anzahl)d.anzahl=w.anzahl;
+          if(meister){const r=await api(base+'/gegenstand',{method:'PUT',body:d});toast(r.text);z=r.zustand;KAT=null;await katalogLaden();zeigen()}else{const r=await api(base+'/eigen',{method:'POST',body:d});toast(r.text);box.innerHTML='';if(typeof eigenLaden==='function'&&document.querySelector('#ladenHeld')?.value)eigenLaden()}}});
+        box.scrollIntoView({behavior:'smooth',block:'nearest'})}catch(x){toastErr(x.message)}return}
+    if(b.dataset.awEditzu!==undefined){root.querySelector('.aw-editbox').innerHTML='';return}
     if(b.dataset.awWeg){senden({name:b.closest('[data-item]').dataset.item,anzahl:-(+b.dataset.awWeg)})}
     if(b.dataset.awAnlegen!==undefined){const tr=b.closest('[data-slot]'),t=tr.querySelector('.aw-tal');senden({set:aktSet(),slot:tr.dataset.slot,name:tr.querySelector('.aw-name').value,talent:t?t.value:''})}}}
 

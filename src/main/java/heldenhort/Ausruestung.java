@@ -34,6 +34,8 @@ public class Ausruestung {
         // Eigene Gegenstände: beruhen auf einem Gegenstand der Jar (basis), Name/Preis/Gewicht/TP stehen als Modifikation im XML (slot 1–19 je Vorlage)
         db.exec("CREATE TABLE IF NOT EXISTS eigenartikel(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, basis TEXT, preis INTEGER, gewicht REAL, tp TEXT, text TEXT, "
                 + "imladen INTEGER DEFAULT 1, status TEXT, file TEXT, account INTEGER, anzahl INTEGER, kommentar TEXT, created TEXT)");
+        for (String sp : List.of("werte TEXT", "aendert TEXT")) try { db.exec("ALTER TABLE eigenartikel ADD COLUMN " + sp); } catch (RuntimeException alreadyThere) { }
+        bedingungen = this::bedingungenVon;
         db.exec("CREATE TABLE IF NOT EXISTS warenkorb_pos(id INTEGER PRIMARY KEY AUTOINCREMENT, korb INTEGER, name TEXT, anzahl INTEGER, preis INTEGER, meisterpreis INTEGER)");
     }
 
@@ -139,6 +141,7 @@ public class Ausruestung {
         m.put("tp", r.get("tp"));
         m.put("text", r.get("text"));
         m.put("imladen", ((Number) r.get("imladen")).intValue() == 1);
+        m.put("werte", werteLesen(r.get("werte")));
         return m;
     }
 
@@ -162,29 +165,385 @@ public class Ausruestung {
 
     private static final java.util.regex.Pattern TP = java.util.regex.Pattern.compile("(\\d{0,2})[wW](6|20)?\\s*([+-]\\s*\\d{1,2})?");
 
-    private Map<String, Object> eigenPruefen(Map<?, ?> b, Object id) throws Exception {
+    // Eigene Werte: Schlüssel → XML der helden.jar (Element im Waffen-/Rüstungsblock, Attribute). Nur Gesetztes wird geschrieben, der Rest kommt von der Vorlage.
+    private static final Map<String, String> BLOCK = Map.of("nk", "Nahkampfwaffe", "fk", "Fernkampfwaffe", "sc", "Schild", "ru", "Rüstung");
+    private static final Map<String, List<String>> WERT = new LinkedHashMap<>();
+    static {
+        for (String x : List.of("nk", "sc")) {
+            WERT.put(x + "_at", List.of("wm", "at")); WERT.put(x + "_pa", List.of("wm", "pa"));
+            WERT.put(x + "_bf", List.of("bf", "akt", "min")); WERT.put(x + "_ini", List.of("inimod", "ini"));
+        }
+        WERT.put("nk_kkab", List.of("tpkk", "kk")); WERT.put("nk_kkstufe", List.of("tpkk", "schrittweite")); WERT.put("nk_laenge", List.of("laenge", "laenge"));
+        WERT.put("fk_laden", List.of("laden", "aktionen"));
+        for (int i = 0; i < 5; i++) { WERT.put("fk_e" + i, List.of("entfernung", "E" + i)); WERT.put("fk_m" + i, List.of("tpmod", "M" + i)); }
+        WERT.put("ru_rs", List.of("rs", "value")); WERT.put("ru_be", List.of("gesbe", "value"));
+        for (String z : List.of("kopf", "brust", "ruecken", "bauch", "linkerarm", "rechterarm", "linkesbein", "rechtesbein")) WERT.put("ru_" + z, List.of(z, "value"));
+    }
+    private static final Map<String, Integer> ZONEN = Map.of("kopf", 2, "brust", 4, "ruecken", 4, "bauch", 4, "linkerarm", 1, "rechterarm", 1, "linkesbein", 2, "rechtesbein", 2);
+    private static final Map<String, String> DK = new LinkedHashMap<>();
+    static { DK.put("H", "Handgemenge"); DK.put("N", "Nah"); DK.put("S", "Stangenwaffe"); DK.put("P", "Pike"); }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> werteLesen(Object json) {
+        try { return json == null || String.valueOf(json).isBlank() ? new LinkedHashMap<>() : App.JSON.readValue(String.valueOf(json), LinkedHashMap.class); }
+        catch (Exception e) { return new LinkedHashMap<>(); }
+    }
+
+    /** Werte des Formulars prüfen. Zusammengehörige Werte (z. B. WM AT/PA, Entfernungen) müssen vollständig sein. */
+    private static Map<String, Object> wertePruefen(Object o, String art, Map<String, Object> vorlage) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!(o instanceof Map<?, ?> w)) return out;
+        for (String k : WERT.keySet()) {
+            Object v = w.get(k);
+            if (v == null || "".equals(v) || !art.contains(BLOCK.get(k.substring(0, 2)))) continue;
+            if (!(v instanceof Number n) || n.intValue() < -99 || n.intValue() > 9999) throw new IllegalArgumentException("Wert „" + k + "“ ist keine Zahl zwischen -99 und 9999.");
+            out.put(k, n.intValue());
+        }
+        for (String k : List.copyOf(out.keySet())) // Geschwisterwerte im selben Element aus der Vorlage auffüllen
+            for (var e : WERT.entrySet())
+                if (e.getKey().substring(0, 2).equals(k.substring(0, 2)) && e.getValue().get(0).equals(WERT.get(k).get(0)) && !out.containsKey(e.getKey())) {
+                    if (vorlage.get(e.getKey()) == null) throw new IllegalArgumentException("Zu „" + e.getValue().get(0) + "“ bitte alle Werte angeben, die Vorlage ist hier nicht lesbar.");
+                    out.put(e.getKey(), vorlage.get(e.getKey()));
+                }
+        String dk = App.str(w.get("nk_dk")).toUpperCase();
+        if (!dk.isEmpty() && art.contains("Nahkampfwaffe")) {
+            if (!dk.matches("[HNSP]{1,4}")) throw new IllegalArgumentException("Distanzklasse bitte aus H, N, S, P, z. B. „HN“.");
+            out.put("nk_dk", dk);
+        }
+        String ftp = App.str(w.get("fk_tp"));
+        if (!ftp.isEmpty() && art.contains("Fernkampfwaffe")) {
+            if (!TP.matcher(ftp).matches()) throw new IllegalArgumentException("TP (Fernkampf) nicht lesbar. Beispiel: 1W+4.");
+            out.put("fk_tp", ftp);
+        }
+        List<Map<String, Object>> bed = new ArrayList<>();
+        if (w.get("bed") instanceof List<?> l) for (Object x : l) if (x instanceof Map<?, ?> b) {
+            String eig = App.str(b.get("eig")), wirkung = App.str(b.get("wirkung")), text = App.str(b.get("text"));
+            if (!List.of("MU", "KL", "IN", "CH", "FF", "GE", "KO", "KK").contains(eig) || !List.of("fuehrbar", "einhaendig", "text").contains(wirkung)) throw new IllegalArgumentException("Bedingung nicht lesbar.");
+            if (!(b.get("min") instanceof Number n) || n.intValue() < 1 || n.intValue() > 40) throw new IllegalArgumentException("Bedingung: " + eig + " bitte zwischen 1 und 40.");
+            if (wirkung.equals("text") && text.isEmpty()) throw new IllegalArgumentException("Bedingung ab " + eig + " " + n + ": bitte dazuschreiben, was dann gilt.");
+            bed.add(Map.of("eig", eig, "min", n.intValue(), "wirkung", wirkung, "text", text));
+        }
+        if (bed.size() > 8) throw new IllegalArgumentException("Höchstens 8 Bedingungen.");
+        if (!bed.isEmpty()) out.put("bed", bed);
+        return out;
+    }
+
+    /** Bedingungen eines eigenen Gegenstands nach Anzeigename (auch wenn er nicht mehr angeboten wird). */
+    static java.util.function.Function<String, List<Map<String, Object>>> bedingungen = n -> List.of();
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> bedingungenVon(String name) {
+        var r = db.query("SELECT werte FROM eigenartikel WHERE name=? AND status IN ('aktiv','gelöscht') ORDER BY status, id DESC", name);
+        return r.isEmpty() ? List.of() : (List<Map<String, Object>>) werteLesen(r.get(0).get("werte")).getOrDefault("bed", List.of());
+    }
+
+    static String bedText(Map<String, Object> b) {
+        String w = str(b, "wirkung"), t = str(b, "text");
+        return "ab " + b.get("eig") + " " + b.get("min") + (w.equals("fuehrbar") ? " führbar" : w.equals("einhaendig") ? " einhändig führbar" : "") + (t.isEmpty() ? "" : ": " + t);
+    }
+
+    private static String str(Map<String, Object> m, String k) { return App.str(m.get(k)); }
+
+    /** Bedingungen gegen die Eigenschaften geprüft: {text, ok}. */
+    private List<Map<String, Object>> bedGeprueft(String name, Map<String, Integer> eig) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (var b : bedingungenVon(name)) {
+            int hat = eig.getOrDefault(str(b, "eig"), 0);
+            out.add(Map.of("text", bedText(b) + " (hat " + b.get("eig") + " " + hat + ")", "ok", hat >= ((Number) b.get("min")).intValue()));
+        }
+        return out;
+    }
+
+    /** Werte der Vorlage laut helden.jar, soweit lesbar (Klassennamen der Jar sind verschleiert, darum fehlertolerant). */
+    Map<String, Object> vorlageWerte(String name) throws Exception {
+        katalog();
+        Map<String, Object> w = new LinkedHashMap<>();
+        Object o = objektNachName == null ? null : objektNachName.get(name);
+        if (o == null) return w;
+        synchronized (jar) {
+            ClassLoader l = jar.loader();
+            String art = String.valueOf(katalogNachName.getOrDefault(name, Map.of()).get("art")), p = "helden.plugin.werteplugin.A.";
+            if (art.contains("Nahkampfwaffe")) versuche(() -> {
+                Object x = huelle(l.loadClass(p + "B"), o);
+                int[] tp = (int[]) Creation.call(x, "getTrefferpunkte"), kk = (int[]) Creation.call(x, "getKoerperkraftzuschlag");
+                w.put("nk_at", Creation.call(x, "getWmAT")); w.put("nk_pa", Creation.call(x, "getWmPA"));
+                w.put("nk_tp", tpText(tp));
+                w.put("nk_kkab", kk[0]); w.put("nk_kkstufe", kk[1]);
+                StringBuilder dk = new StringBuilder();
+                for (String s : (String[]) Creation.call(x, "getDistanzklasse")) if (s != null && !s.isBlank()) dk.append(s.trim().charAt(0));
+                w.put("nk_dk", dk.toString());
+            });
+            if (art.contains("Fernkampfwaffe")) versuche(() -> {
+                Object x = huelle(l.loadClass(p + "O0oO"), o);
+                w.put("fk_tp", tpText((int[]) Creation.call(x, "getTrefferpunkte")));
+                w.put("fk_laden", Creation.call(x, "getLaden"));
+                int[] e = (int[]) Creation.call(x, "getReichweite"), m = (int[]) Creation.call(x, "getTrefferpunkteModifikation");
+                for (int i = 0; i < 5; i++) { w.put("fk_e" + i, e[i]); w.put("fk_m" + i, m[i]); }
+            });
+            if (art.contains("Schild") || art.contains("Parierwaffe")) versuche(() -> {
+                Object x = huelle(l.loadClass(p + (art.contains("Schild") ? "float" : "class")), o);
+                w.put("sc_at", Creation.call(x, "getWaffenModifikatorAT")); w.put("sc_pa", Creation.call(x, "getWaffenModifikatorPA"));
+                w.put("sc_bf", Creation.call(x, "getBruchfaktor")); w.put("sc_ini", Creation.call(x, "getInitiativeModifikator"));
+            });
+            if (art.contains("Rüstung")) versuche(() -> {
+                Object x = huelle(l.loadClass(p + "H"), o);
+                w.put("ru_rs", Creation.call(x, "getGesamtSchutz")); w.put("ru_be", Creation.call(x, "getGesammtBehinderung"));
+                for (var z : Map.of("kopf", "Kopf", "brust", "Brust", "ruecken", "Ruecken", "bauch", "Bauch", "linkerarm", "LinkerArm", "rechterarm", "RechterArm", "linkesbein", "LinkesBein", "rechtesbein", "RechtesBein").entrySet())
+                    w.put("ru_" + z.getKey(), Creation.call(x, "get" + z.getValue() + "Schutz"));
+            });
+        }
+        return w;
+    }
+
+    private interface Lauf { void run() throws Exception; }
+
+    private static void versuche(Lauf r) { try { r.run(); } catch (Throwable e) { System.err.println("Werte der Vorlage nicht lesbar: " + e); } }
+
+    private static String tpText(int[] t) { return t[0] + "W" + (t[1] == 6 ? "" : String.valueOf(t[1])) + (t[2] == 0 ? "" : (t[2] > 0 ? "+" : "") + t[2]); }
+
+    /** Plugin-Hülle um ein Jar-Objekt (Konstruktor mit dem Gegenstand oder seinem Schild-/Rüstungsteil). */
+    private static Object huelle(Class<?> c, Object o) throws Exception {
+        var k = c.getDeclaredConstructors()[0];
+        k.setAccessible(true);
+        Object teil = k.getParameterTypes()[0].isInstance(o) ? o : teil(k.getParameterTypes()[0], o);
+        return k.getParameterCount() == 1 ? k.newInstance(teil) : k.newInstance(teil, "");
+    }
+
+    private static Object teil(Class<?> t, Object o) throws Exception {
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields()) {
+                if (f.getType().isPrimitive()) continue;
+                f.setAccessible(true);
+                Object v = f.get(o);
+                if (t.isInstance(v)) return v;
+                Collection<?> drin = List.of();
+                if (v instanceof Collection<?> l) drin = l;
+                else if (v instanceof Map<?, ?> m) drin = m.values();
+                else if (v instanceof Object[] a) drin = Arrays.asList(a);
+                for (Object x : drin) {
+                    if (t.isInstance(x)) return x;
+                    if (x instanceof Collection<?> l2) for (Object y : l2) if (t.isInstance(y)) return y;
+                }
+            }
+        throw new IllegalStateException("kein " + t.getSimpleName());
+    }
+
+    private static Element kind(Element p, String tag) {
+        var l = kinder(p, tag);
+        if (!l.isEmpty()) return l.get(0);
+        Element e = p.getOwnerDocument().createElement(tag);
+        p.appendChild(e);
+        return e;
+    }
+
+    private static void weg(Element p, String tag) { for (Element e : kinder(p, tag)) p.removeChild(e); }
+
+    private static void tpSchreiben(Element block, String text) {
+        weg(block, "trefferpunkte");
+        var tp = TP.matcher(text);
+        if (!tp.matches()) return;
+        Element t = kind(block, "trefferpunkte");
+        t.setAttribute("mul", tp.group(1).isEmpty() ? "1" : tp.group(1));
+        t.setAttribute("w", tp.group(2) == null ? "6" : tp.group(2));
+        t.setAttribute("sum", tp.group(3) == null ? "0" : tp.group(3).replaceAll("[+\\s]", ""));
+    }
+
+    /** Name, Preis, Gewicht und eigene Werte in den Gegenstand schreiben. Unbekanntes im Block (z. B. Talente) bleibt. */
+    private void modSchreiben(Document d, Element g, Map<String, Object> k) throws Exception {
+        Element mod = kind(g, "modallgemein");
+        for (String t : List.of("gewicht", "preis", "name")) kind(mod, t).setAttribute("value", String.valueOf(k.get(t)));
+        Map<String, Object> w = werteLesen(App.JSON.writeValueAsString(k.getOrDefault("werte", Map.of())));
+        for (var bl : BLOCK.entrySet()) {
+            String p = bl.getKey();
+            boolean neu = kinder(g, bl.getValue()).isEmpty();
+            Element e = kind(g, bl.getValue());
+            if (p.equals("nk") && !e.hasAttribute("variante")) e.setAttribute("variante", "0");
+            for (var x : WERT.entrySet()) if (x.getKey().startsWith(p)) weg(e, x.getValue().get(0));
+            for (var x : WERT.entrySet()) if (x.getKey().startsWith(p) && w.get(x.getKey()) != null)
+                for (String a : x.getValue().subList(1, x.getValue().size())) kind(e, x.getValue().get(0)).setAttribute(a, String.valueOf(w.get(x.getKey())));
+            if (p.equals("nk")) {
+                tpSchreiben(e, App.str(k.get("tp")));
+                weg(e, "distanzklassen");
+                if (w.get("nk_dk") != null) for (var dk : DK.entrySet()) if (str(w, "nk_dk").contains(dk.getKey())) {
+                    Element x = d.createElement("distanzklasse"); x.setAttribute("value", dk.getValue()); kind(e, "distanzklassen").appendChild(x);
+                }
+            }
+            if (p.equals("fk")) tpSchreiben(e, str(w, "fk_tp"));
+            if (p.equals("ru")) { // Im Zonenmodell rechnet die Jar BE = Zonenschutz (Kopf ×2, Rumpf ×4, Arme ×1, Beine ×2, durch 20) − Sterne; rs/gesbe zählen nur im einfachen Modell
+                weg(e, "geszors"); weg(e, "sterne");
+                if (w.keySet().stream().anyMatch(x -> x.startsWith("ru_"))) {
+                    Map<String, Object> v = vorlageWerte(g.getAttribute("name"));
+                    boolean zonen = ZONEN.keySet().stream().anyMatch(z -> w.get("ru_" + z) != null);
+                    int delta = !zonen && w.get("ru_rs") instanceof Number r && v.get("ru_rs") instanceof Number r0 ? r.intValue() - r0.intValue() : 0;
+                    double sum = 0;
+                    for (var z : ZONEN.entrySet()) {
+                        int alt = v.get("ru_" + z.getKey()) instanceof Number n ? n.intValue() : 0;
+                        int wert = w.get("ru_" + z.getKey()) instanceof Number n ? n.intValue() : alt > 0 ? Math.max(0, alt + delta) : 0; // nur RS geändert: geschützte Zonen ziehen mit
+                        if (wert != alt) kind(e, z.getKey()).setAttribute("value", String.valueOf(wert));
+                        sum += z.getValue() * wert;
+                    }
+                    Object be = w.getOrDefault("ru_be", v.get("ru_be"));
+                    if (be instanceof Number n) { kind(e, "gesbe").setAttribute("value", String.valueOf(n)); kind(e, "sterne").setAttribute("value", String.valueOf(Math.round(sum / 20) - n.intValue())); }
+                }
+            }
+            if (e.getFirstChild() == null && neu || kinderAlle(e) == 0) g.removeChild(e);
+        }
+    }
+
+    private static int kinderAlle(Element e) { int n = 0; for (Node x = e.getFirstChild(); x != null; x = x.getNextSibling()) if (x instanceof Element) n++; return n; }
+
+    private static Map<String, Integer> eigenschaften(Element held) {
+        Map<String, Integer> m = new HashMap<>();
+        for (Element e : Heroes.all(held, "eigenschaft")) if (Heroes.SHORT.get(e.getAttribute("name")) != null) m.put(Heroes.SHORT.get(e.getAttribute("name")), Heroes.num(e.getAttribute("value")) + Heroes.num(e.getAttribute("mod")));
+        return m;
+    }
+
+    /** Was im Gegenstand schon steht (auch aus der Helden-Software), fürs Formular. */
+    private Map<String, Object> werteAus(Element g) {
+        Map<String, Object> w = new LinkedHashMap<>();
+        for (var x : WERT.entrySet())
+            for (Element b : kinder(g, BLOCK.get(x.getKey().substring(0, 2)))) for (Element e : kinder(b, x.getValue().get(0)))
+                if (e.hasAttribute(x.getValue().get(1))) w.put(x.getKey(), Heroes.num(e.getAttribute(x.getValue().get(1))));
+        for (Element b : kinder(g, "Nahkampfwaffe")) for (Element l : kinder(b, "distanzklassen")) {
+            StringBuilder s = new StringBuilder();
+            for (Element e : kinder(l, "distanzklasse")) for (var dk : DK.entrySet()) if (dk.getValue().equals(e.getAttribute("value"))) s.append(dk.getKey());
+            if (s.length() > 0) w.put("nk_dk", s.toString());
+        }
+        for (var p : Map.of("Nahkampfwaffe", "nk_tp", "Fernkampfwaffe", "fk_tp").entrySet()) for (Element b : kinder(g, p.getKey())) for (Element t : kinder(b, "trefferpunkte"))
+            w.put(p.getValue(), tpText(new int[]{Heroes.num(t.getAttribute("mul")), Heroes.num(t.getAttribute("w")), Heroes.num(t.getAttribute("sum"))}));
+        return w;
+    }
+
+    private String freierSlot(Element gl, Element ohne, String basis, Element held) {
+        Set<String> belegt = new HashSet<>(); // die Jar kennt je Gegenstand die Plätze 0–19 für abgewandelte Stücke
+        for (Element e : kinder(gl, "gegenstand")) if (e != ohne && e.getAttribute("name").equals(basis)) belegt.add(slot(e));
+        int frei = 1;
+        while (belegt.contains(String.valueOf(frei))) frei++;
+        if (frei > 19) throw new IllegalArgumentException(held.getAttribute("name") + " hat schon 19 eigene Gegenstände auf Grundlage von „" + basis + "“, mehr kann die helden.jar nicht speichern.");
+        return String.valueOf(frei);
+    }
+
+    /** Formulardaten eines Gegenstands im Gepäck. */
+    private Map<String, Object> gegenstand(String file, String name) throws Exception {
+        katalog();
+        Document d = adv.read(file);
+        Element held = (Element) d.getElementsByTagName("held").item(0), g = imGepaeck(liste(d, held, "gegenstände"), name);
+        if (g == null) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + name + " nicht dabei.");
+        Map<String, Object> k = katalogNachName.getOrDefault(g.getAttribute("name"), Map.of()), m = new LinkedHashMap<>(), w = werteAus(g);
+        m.put("name", name);
+        m.put("basis", g.getAttribute("name"));
+        m.put("art", k.getOrDefault("art", "Gegenstand"));
+        m.put("anzahl", Math.max(1, Heroes.num(g.getAttribute("anzahl"))));
+        m.put("gewicht", modWert(g, "gewicht") != null ? modWert(g, "gewicht") : k.getOrDefault("gewicht", 0));
+        m.put("preis", modWert(g, "preis") != null ? (Object) modWert(g, "preis").intValue() : k.getOrDefault("preis", 0));
+        m.put("tp", w.remove("nk_tp"));
+        m.put("text", kat(name).get("text"));
+        var bed = bedingungenVon(name);
+        if (!bed.isEmpty()) w.put("bed", bed);
+        m.put("werte", w);
+        return m;
+    }
+
+    private Object eigenId(String name) {
+        var r = db.query("SELECT id FROM eigenartikel WHERE name=? AND status='aktiv'", name);
+        return r.isEmpty() ? 0 : r.get(0).get("id");
+    }
+
+    /** Gegenstand umbauen. Gehört er zu einem eigenen Artikel, gilt das für alle Helden, die ihn haben. */
+    private synchronized String bearbeiten(String file, String alt, int anz, Map<String, Object> m) throws Exception {
+        Object id = eigenId(alt);
+        boolean artikel = !id.equals(0);
+        List<String> wer = new ArrayList<>();
+        wer.add(umbauen(file, alt, artikel ? Integer.MAX_VALUE : anz, m)); // zuerst der eigene Held: scheitert das, ist nichts geändert
+        if (artikel) for (String n : verteilen(alt, m)) if (!wer.contains(n)) wer.add(n);
+        if (artikel) m.put("imladen", db.query("SELECT imladen FROM eigenartikel WHERE id=?", id).get(0).get("imladen"));
+        long nr = artikel ? ((Number) id).longValue() : db.exec("INSERT INTO eigenartikel(name,status,created) VALUES(?,?,?)", m.get("name"), "aktiv", App.now());
+        if (!artikel) m.put("imladen", 0);
+        eigenSchreiben(nr, m);
+        if (artikel) db.exec("UPDATE warenkorb_pos SET name=? WHERE name=? AND korb IN (SELECT id FROM warenkorb WHERE status IN ('offen','angefragt'))", m.get("name"), alt);
+        return alt + (alt.equals(m.get("name")) ? "" : " → " + m.get("name")) + " geändert bei " + String.join(", ", wer);
+    }
+
+    private List<String> verteilen(String alt, Map<String, Object> m) throws Exception {
+        List<String> wer = new ArrayList<>();
+        for (var h : heroes.list()) {
+            String f = App.str(h.get("file"));
+            try {
+                Document d = adv.read(f);
+                if (imGepaeck(liste(d, (Element) d.getElementsByTagName("held").item(0), "gegenstände"), alt) != null && !(alt.equals(m.get("name")) && schonSo(f, alt, m))) wer.add(umbauen(f, alt, Integer.MAX_VALUE, m));
+            } catch (Exception e) { System.err.println("Gegenstand " + alt + " bei " + f + " nicht geändert: " + e); }
+        }
+        return wer;
+    }
+
+    private boolean schonSo(String file, String name, Map<String, Object> m) throws Exception {
+        Document d = adv.read(file);
+        Element g = imGepaeck(liste(d, (Element) d.getElementsByTagName("held").item(0), "gegenstände"), name), neu = (Element) g.cloneNode(true);
+        Map<String, Object> vorher = werteAus(g);
+        modSchreiben(d, neu, m);
+        return vorher.equals(werteAus(neu)) && Objects.equals(modWert(g, "preis"), modWert(neu, "preis")) && Objects.equals(modWert(g, "gewicht"), modWert(neu, "gewicht"));
+    }
+
+    private String umbauen(String file, String alt, int anz, Map<String, Object> m) throws Exception {
+        Document d = adv.read(file);
+        Element held = (Element) d.getElementsByTagName("held").item(0), gl = liste(d, held, "gegenstände"), g = imGepaeck(gl, alt);
+        if (g == null) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + alt + " nicht mehr dabei.");
+        if (!g.getAttribute("name").equals(m.get("basis"))) throw new IllegalArgumentException("Die Vorlage (" + g.getAttribute("name") + ") lässt sich bei einem vorhandenen Gegenstand nicht wechseln. Bitte neu anlegen und den alten entfernen.");
+        int da = Math.max(1, Heroes.num(g.getAttribute("anzahl")));
+        String vonSlot = slot(g), basis = g.getAttribute("name");
+        if (anz < da) { // nur ein Teil: Rest bleibt, wie er ist (Angelegtes auch)
+            g.setAttribute("anzahl", String.valueOf(da - anz));
+            Element n = (Element) g.cloneNode(true);
+            n.setAttribute("anzahl", String.valueOf(anz));
+            n.setAttribute("slot", freierSlot(gl, null, basis, held));
+            gl.appendChild(n);
+            g = n;
+        } else {
+            String nach = vonSlot.equals("0") ? freierSlot(gl, g, basis, held) : vonSlot; // Slot 0 gehört dem Original
+            g.setAttribute("slot", nach);
+            for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung"))
+                if (slot(a).equals(vonSlot) && (basis.equals(a.getAttribute("waffenname")) || basis.equals(a.getAttribute("ruestungsname")) || basis.equals(a.getAttribute("schildname")))) {
+                    a.setAttribute("slot", nach);
+                    Object bf = ((Map<?, ?>) m.getOrDefault("werte", Map.of())).get("nk_bf");
+                    if (bf == null) bf = bruchfaktor(basis);
+                    if (a.hasAttribute("bfmin")) { a.setAttribute("bfmin", String.valueOf(bf)); a.setAttribute("bfakt", String.valueOf(bf)); }
+                }
+        }
+        modSchreiben(d, g, m);
+        speichern(file, d);
+        if (anz >= da) {
+            List<Map<String, Object>> sets = setMeta(d, held);
+            for (var s : sets) if (s != null) { @SuppressWarnings("unchecked") List<Object> kl = (List<Object>) s.get("kleidung"); kl.replaceAll(x -> x.equals(alt) ? m.get("name") : x); }
+            metaSpeichern(held, sets);
+        }
+        return held.getAttribute("name");
+    }
+
+    private Map<String, Object> eigenPruefen(Map<?, ?> b, Object... id) throws Exception {
         katalog();
         Map<String, Object> m = new LinkedHashMap<>();
         String name = App.str(b.get("name")), basis = App.str(b.get("basis")), tp = App.str(b.get("tp"));
         if (name.isEmpty() || name.length() > 80) throw new IllegalArgumentException("Der Gegenstand braucht einen Namen (höchstens 80 Zeichen).");
         if (katalogNachName.containsKey(name)) throw new IllegalArgumentException("„" + name + "“ gibt es schon im Laden. Bitte von dort nehmen oder anders nennen.");
-        if (!db.query("SELECT 1 FROM eigenartikel WHERE name=? AND status IN ('aktiv','angefragt') AND id<>?", name, id).isEmpty()) throw new IllegalArgumentException("Einen eigenen Gegenstand „" + name + "“ gibt es schon.");
+        if (!db.query("SELECT 1 FROM eigenartikel WHERE name=? AND status IN ('aktiv','angefragt') AND id<>? AND id<>?", name, id[0], id.length > 1 ? id[1] : 0).isEmpty()) throw new IllegalArgumentException("Einen eigenen Gegenstand „" + name + "“ gibt es schon.");
         if (basis.isEmpty()) basis = BASIS;
         Map<String, Object> k = katalogNachName.get(basis);
         if (k == null || String.valueOf(k.get("art")).matches(".*(Wesen|Modifikatoren).*")) throw new IllegalArgumentException("Vorlage „" + basis + "“ kennt die helden.jar nicht. Bitte eine aus der Liste wählen.");
         if (!(b.get("preis") instanceof Number p) || p.intValue() < 0 || p.intValue() > 100_000_000) throw new IllegalArgumentException("Preis bitte zwischen 0 und 100000 Dukaten.");
         if (!(b.get("gewicht") instanceof Number g) || g.doubleValue() < 0 || g.doubleValue() > 100_000) throw new IllegalArgumentException("Gewicht in Unzen fehlt (40 Unzen = 1 Stein).");
         if (!tp.isEmpty()) {
-            if (!String.valueOf(k.get("art")).contains("Nahkampfwaffe")) throw new IllegalArgumentException("Eigene TP gehen nur bei Nahkampfwaffen. Fernkampfwaffen, Schilde und Rüstungen übernehmen die Werte der Vorlage.");
+            if (!String.valueOf(k.get("art")).contains("Nahkampfwaffe")) throw new IllegalArgumentException("TP gibt es nur bei Nahkampfwaffen.");
             if (!TP.matcher(tp).matches()) throw new IllegalArgumentException("TP nicht lesbar. Beispiel: 1W+4 oder 2W6+2.");
         }
         m.put("name", name); m.put("basis", basis); m.put("preis", p.intValue()); m.put("gewicht", g.doubleValue()); m.put("tp", tp);
         m.put("text", App.str(b.get("text")));
+        m.put("werte", wertePruefen(b.get("werte"), String.valueOf(k.get("art")).replace("Parierwaffe", "Schild"), vorlageWerte(basis)));
         m.put("imladen", Boolean.FALSE.equals(b.get("imladen")) ? 0 : 1);
         return m;
     }
 
-    private void eigenSchreiben(long id, Map<String, Object> m) {
+    private void eigenSchreiben(long id, Map<String, Object> m) throws Exception {
+        db.exec("UPDATE eigenartikel SET werte=? WHERE id=?", App.JSON.writeValueAsString(m.getOrDefault("werte", Map.of())), id);
         db.exec("UPDATE eigenartikel SET name=?, basis=?, preis=?, gewicht=?, tp=?, text=?, imladen=? WHERE id=?", m.get("name"), m.get("basis"), m.get("preis"), m.get("gewicht"), m.get("tp"), m.get("text"), m.get("imladen"), id);
     }
 
@@ -200,6 +559,7 @@ public class Ausruestung {
         for (var r : db.query("SELECT * FROM eigenartikel WHERE " + wo + " ORDER BY name COLLATE NOCASE", args)) {
             Map<String, Object> m = new LinkedHashMap<>(r);
             m.put("art", katalogNachName.getOrDefault(String.valueOf(r.get("basis")), Map.of()).getOrDefault("art", "Gegenstand"));
+            m.put("werte", werteLesen(r.get("werte")));
             if (r.get("file") != null) try {
                 Element held = (Element) adv.read(String.valueOf(r.get("file"))).getElementsByTagName("held").item(0);
                 m.put("held", held.getAttribute("name")); m.put("geldText", geldText(geldInKreuzer(held)));
@@ -213,9 +573,15 @@ public class Ausruestung {
         var r = eigenZeile(id);
         if (!"angefragt".equals(r.get("status"))) throw new IllegalStateException("Über diese Anfrage ist schon entschieden.");
         long nr = ((Number) r.get("id")).longValue();
-        Map<String, Object> m = eigenPruefen(b, nr);
+        String aendert = App.str(r.get("aendert"));
+        Map<String, Object> m = eigenPruefen(b, nr, aendert.isEmpty() ? 0 : eigenId(aendert));
         int anz = b.get("anzahl") instanceof Number n ? n.intValue() : ((Number) r.get("anzahl")).intValue();
         if (anz < 1 || anz > 999) throw new IllegalArgumentException("Anzahl zwischen 1 und 999.");
+        if (!aendert.isEmpty()) {
+            String t = bearbeiten(String.valueOf(r.get("file")), aendert, anz, m);
+            db.exec("UPDATE eigenartikel SET status='erledigt' WHERE id=?", nr);
+            return t;
+        }
         eigenSchreiben(nr, m);
         db.exec("UPDATE eigenartikel SET status='aktiv', anzahl=? WHERE id=?", anz, nr);
         try {
@@ -224,6 +590,18 @@ public class Ausruestung {
     }
 
     private void eigenRouten(Javalin m, Javalin s) {
+        for (Javalin app : List.of(m, s)) app.get("/api/vorlagewerte", ctx -> ctx.json(vorlageWerte(App.str(ctx.queryParam("name")))));
+        m.get("/api/heroes/{file}/gegenstand", ctx -> ctx.json(gegenstand(heroes.file(ctx.pathParam("file")).getFileName().toString(), App.str(ctx.queryParam("name")))));
+        s.get("/api/myheroes/{file}/gegenstand", ctx -> ctx.json(gegenstand(adv.own(ctx.pathParam("file"), ctx), App.str(ctx.queryParam("name")))));
+        m.put("/api/heroes/{file}/gegenstand", ctx -> {
+            String file = heroes.file(ctx.pathParam("file")).getFileName().toString();
+            Map<?, ?> b = ctx.bodyAsClass(Map.class);
+            String alt = App.str(b.get("aendert"));
+            Map<String, Object> x = eigenPruefen(b, eigenId(alt));
+            int anz = b.get("anzahl") instanceof Number n ? n.intValue() : 1;
+            if (anz < 1) throw new IllegalArgumentException("Anzahl mindestens 1.");
+            ctx.json(Map.of("text", bearbeiten(file, alt, anz, x), "zustand", zustand(file)));
+        });
         m.get("/api/eigen", ctx -> ctx.json(eigenListe("status IN ('aktiv','angefragt')")));
         m.post("/api/eigen", ctx -> {
             Map<String, Object> x = eigenPruefen(ctx.bodyAsClass(Map.class), 0);
@@ -234,8 +612,14 @@ public class Ausruestung {
         m.put("/api/eigen/{id}", ctx -> {
             var r = eigenZeile(ctx.pathParam("id"));
             Map<String, Object> x = eigenPruefen(ctx.bodyAsClass(Map.class), r.get("id"));
-            eigenSchreiben(((Number) r.get("id")).longValue(), x);
-            ctx.json(Map.of("text", x.get("name") + " gespeichert. Schon verteilte Stücke behalten ihre bisherigen Werte."));
+            List<String> wer = List.of();
+            synchronized (this) {
+                if (x.get("basis").equals(r.get("basis"))) wer = verteilen(String.valueOf(r.get("name")), x);
+                eigenSchreiben(((Number) r.get("id")).longValue(), x);
+                db.exec("UPDATE warenkorb_pos SET name=? WHERE name=? AND korb IN (SELECT id FROM warenkorb WHERE status IN ('offen','angefragt'))", x.get("name"), r.get("name"));
+            }
+            ctx.json(Map.of("text", x.get("name") + " gespeichert" + (wer.isEmpty() ? "" : ", geändert auch bei " + String.join(", ", wer))
+                    + (x.get("basis").equals(r.get("basis")) ? "" : ". Vorlage gewechselt: Schon verteilte Stücke behalten ihre bisherigen Werte")));
         });
         m.delete("/api/eigen/{id}", ctx -> { var r = eigenZeile(ctx.pathParam("id")); db.exec("UPDATE eigenartikel SET status='gelöscht' WHERE id=?", r.get("id")); ctx.json(Map.of("text", r.get("name") + " gibt es nicht mehr neu. Was Helden schon haben, behalten sie.")); });
         m.post("/api/eigen/{id}/freigeben", ctx -> ctx.json(Map.of("text", eigenFreigeben(ctx.pathParam("id"), ctx.bodyAsClass(Map.class)))));
@@ -251,13 +635,16 @@ public class Ausruestung {
             if (!"übernommen".equals(db.query("SELECT status FROM hero WHERE file=?", file).get(0).get("status")))
                 throw new IllegalStateException("Eigene Gegenstände gehen erst, wenn der Meister den Helden übernommen hat.");
             Map<?, ?> b = ctx.bodyAsClass(Map.class);
-            Map<String, Object> x = eigenPruefen(b, 0);
+            String aendert = App.str(b.get("aendert"));
+            if (!aendert.isEmpty()) gegenstand(file, aendert); // muss im Gepäck sein
+            Map<String, Object> x = eigenPruefen(b, aendert.isEmpty() ? 0 : eigenId(aendert));
             x.put("imladen", 0);
             int anz = b.get("anzahl") instanceof Number n ? n.intValue() : 1;
             if (anz < 1 || anz > 999) throw new IllegalArgumentException("Anzahl zwischen 1 und 999.");
             if (db.query("SELECT COUNT(*) n FROM eigenartikel WHERE file=? AND status='angefragt'", file).get(0).get("n") instanceof Number n && n.intValue() >= 20) throw new IllegalStateException("Es warten schon 20 Anfragen auf den Meister.");
             long id = db.exec("INSERT INTO eigenartikel(name,status,file,account,anzahl,created) VALUES(?,?,?,?,?,?)", x.get("name"), "angefragt", file, accounts.current(ctx).get("id"), anz, App.now());
             eigenSchreiben(id, x);
+            db.exec("UPDATE eigenartikel SET aendert=? WHERE id=?", aendert, id);
             ctx.json(Map.of("text", x.get("name") + " an den Meister geschickt"));
         });
         s.delete("/api/myheroes/{file}/eigen/{id}", ctx -> {
@@ -487,6 +874,7 @@ public class Ausruestung {
         Element held = (Element) d.getElementsByTagName("held").item(0);
         katalog();
         List<Map<String, Object>> inv = new ArrayList<>();
+        Map<String, Integer> eig = eigenschaften(held);
         double gewicht = 0;
         for (Element g : kinder(liste(d, held, "gegenstände"), "gegenstand")) {
             if (!kinder(g, "Wesen").isEmpty()) continue; // Begleiter (Tier, Vertrauter …) sind kein Gepäck
@@ -500,6 +888,7 @@ public class Ausruestung {
             m.put("gewicht", modWert(g, "gewicht") != null ? modWert(g, "gewicht") : k.get("gewicht"));
             m.put("preis", modWert(g, "preis") != null ? Integer.valueOf(modWert(g, "preis").intValue()) : k.get("preis"));
             if (!itemName(g).equals(n)) { m.put("eigen", true); m.put("basis", n); m.put("text", kat(itemName(g)).get("text")); }
+            if (Boolean.TRUE.equals(m.get("eigen"))) m.put("bed", bedGeprueft(itemName(g), eig));
             inv.add(m);
         }
         List<Map<String, String>> plaetze = new ArrayList<>();
@@ -616,27 +1005,8 @@ public class Ausruestung {
             g = d.createElement("gegenstand"); g.setAttribute("name", name); g.setAttribute("anzahl", "0"); g.setAttribute("slot", "0"); gl.appendChild(g);
             if (k.get("eigenId") != null) { // eigener Gegenstand: Vorlage der Jar mit eigenem Namen, Preis, Gewicht, ggf. TP
                 g.setAttribute("name", String.valueOf(k.get("basis")));
-                Set<String> belegt = new HashSet<>(); // die Jar kennt je Gegenstand die Plätze 0–19 für abgewandelte Stücke
-                for (Element e : kinder(gl, "gegenstand")) if (e != g && e.getAttribute("name").equals(k.get("basis"))) belegt.add(slot(e));
-                int frei = 1;
-                while (belegt.contains(String.valueOf(frei))) frei++;
-                if (frei > 19) throw new IllegalArgumentException(held.getAttribute("name") + " hat schon 19 eigene Gegenstände auf Grundlage von „" + k.get("basis") + "“, mehr kann die helden.jar nicht speichern.");
-                g.setAttribute("slot", String.valueOf(frei));
-                Element mod = d.createElement("modallgemein");
-                for (var en : List.of(Map.entry("gewicht", String.valueOf(k.get("gewicht"))), Map.entry("preis", String.valueOf(k.get("preis"))), Map.entry("name", name))) {
-                    Element x = d.createElement(en.getKey()); x.setAttribute("value", en.getValue()); mod.appendChild(x);
-                }
-                g.appendChild(mod);
-                var tp = TP.matcher(App.str(k.get("tp")));
-                if (tp.matches()) {
-                    Element w = d.createElement("Nahkampfwaffe"), t = d.createElement("trefferpunkte");
-                    w.setAttribute("variante", "0");
-                    t.setAttribute("mul", tp.group(1).isEmpty() ? "1" : tp.group(1));
-                    t.setAttribute("w", tp.group(2) == null ? "6" : tp.group(2));
-                    t.setAttribute("sum", tp.group(3) == null ? "0" : tp.group(3).replaceAll("[+\\s]", ""));
-                    w.appendChild(t);
-                    g.appendChild(w);
-                }
+                g.setAttribute("slot", freierSlot(gl, g, String.valueOf(k.get("basis")), held));
+                modSchreiben(d, g, k);
             }
         }
         g.setAttribute("anzahl", String.valueOf(Heroes.num(g.getAttribute("anzahl")) + anzahl));
@@ -730,7 +1100,7 @@ public class Ausruestung {
         if (slot.startsWith("nkwaffe")) {
             if (!art.contains("Nahkampfwaffe")) throw new IllegalArgumentException(name + " ist keine Nahkampfwaffe (laut helden.jar: " + art + ").");
             if (talent == null || talent.isBlank()) throw new IllegalArgumentException("Bitte das Kampftalent wählen, mit dem " + name + " geführt wird.");
-            int bf = bruchfaktor(basis);
+            int bf = werteAus(geg).get("nk_bf") instanceof Integer x ? x : bruchfaktor(basis);
             a.setAttribute("bezeichner", "");
             a.setAttribute("bfakt", String.valueOf(bf));
             a.setAttribute("bfmin", String.valueOf(bf));

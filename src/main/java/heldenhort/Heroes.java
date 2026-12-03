@@ -165,9 +165,9 @@ public final class Heroes {
         Set<String> schon = new HashSet<>();
         for (Element w : all(held, "heldenausruestung")) {
             String waffe = w.getAttribute("waffenname").trim(), talent = w.getAttribute("talent").trim();
-            if (waffe.isEmpty() || talent.isEmpty() || !schon.add(waffe + "|" + talent)) continue;
+            if (waffe.isEmpty() || talent.isEmpty() || !schon.add(waffe + "|" + w.getAttribute("slot") + "|" + talent)) continue;
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("waffe", waffe); m.put("talent", talent); m.put("taw", tal.get(talent));
+            m.put("waffe", waffe); m.put("eigen", eigenName(held, waffe, w.getAttribute("slot"))); m.put("talent", talent); m.put("taw", tal.get(talent));
             m.put("links", "links".equalsIgnoreCase(w.getAttribute("hand")) || !List.of("", "0").contains(w.getAttribute("schild").trim()));
             m.put("set", w.getAttribute("set"));
             m.put("fern", w.getAttribute("name").startsWith("fk"));
@@ -178,7 +178,7 @@ public final class Heroes {
             String sn = w.getAttribute("schildname").trim();
             if (sn.isEmpty() || !schon.add(sn + "|schild|" + w.getAttribute("set"))) continue;
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("waffe", sn); m.put("talent", ""); m.put("schild", w.getAttribute("verwendungsArt").isBlank() ? "Schild" : w.getAttribute("verwendungsArt"));
+            m.put("waffe", sn); m.put("eigen", eigenName(held, sn, w.getAttribute("slot"))); m.put("talent", ""); m.put("schild", w.getAttribute("verwendungsArt").isBlank() ? "Schild" : w.getAttribute("verwendungsArt"));
             m.put("set", w.getAttribute("set")); m.put("links", true);
             waffen.add(m);
         }
@@ -405,6 +405,13 @@ public final class Heroes {
                     + (attr(first(a, "dk"), "value").isBlank() ? "" : ", DK " + attr(first(a, "dk"), "value")));
         }
         return String.join(" · ", t);
+    }
+
+    /** Eigener Name des abgewandelten Gegenstands (Vorlage + Slot), sonst "". */
+    private static String eigenName(Element held, String basis, String slot) {
+        for (Element g : all(held, "gegenstand"))
+            if (g.getAttribute("name").equals(basis) && (g.getAttribute("slot").isEmpty() ? "0" : g.getAttribute("slot")).equals(slot.isEmpty() ? "0" : slot)) return Ausruestung.itemName(g).equals(basis) ? "" : Ausruestung.itemName(g);
+        return "";
     }
 
     static int num(String s) {

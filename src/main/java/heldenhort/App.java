@@ -962,6 +962,17 @@ Icons: Icons8 (icons8.com).""";
                 w.put("fehlt", "Kampftechnik „" + talent + "“ nicht erlernt" + (best != null ? ": nur über „" + best + "“ (TaW " + bw + ") und deutlich erschwert" : ersatz.isEmpty() ? "" : ": keine der ersatzweisen Fertigkeiten (" + ersatz + ") erlernt, nur mit massiver Erschwernis"));
             }
         }
+        Map<String, Integer> eig = h.get("E") instanceof Map<?, ?> em ? (Map<String, Integer>) em : Map.of();
+        for (Object o : l) { // eigene Bedingungen (z. B. „ab KK 16 einhändig führbar“)
+            Map<String, Object> w = (Map<String, Object>) o;
+            if (str(w.get("eigen")).isEmpty()) continue;
+            for (Map<String, Object> b : Ausruestung.bedingungen.apply(str(w.get("eigen")))) {
+                int hat = eig.getOrDefault(str(b.get("eig")), 0);
+                boolean ok = hat >= ((Number) b.get("min")).intValue(), ein = "einhaendig".equals(b.get("wirkung"));
+                ((List<String>) w.computeIfAbsent(ok ? "hinweise" : "probleme", k -> new ArrayList<String>())).add(Ausruestung.bedText(b) + " – du hast " + b.get("eig") + " " + hat + (ok ? ": erfüllt." : ein ? ": du kannst sie nur zweihändig führen." : ": nicht erfüllt."));
+                if (ein) { w.put("einhaendig", ok); w.put("zweihand", !ok); }
+            }
+        }
         setsPruefen(l);
     }
 
