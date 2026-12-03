@@ -326,7 +326,7 @@ public class Ausruestung {
     private double lastUnzen(Document d, Element held) {
         Map<String, Integer> getragen = new HashMap<>();
         for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung"))
-            if (a.getAttribute("name").startsWith("ruestung") && "0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set")))
+            if (a.getAttribute("name").startsWith("ruestung") && setNr(a) == 0)
                 getragen.merge(a.getAttribute("ruestungsname") + "|" + slot(a), 1, Integer::sum);
         double g = 0;
         for (Element e : kinder(liste(d, held, "gegenstände"), "gegenstand")) {
@@ -358,6 +358,130 @@ public class Ausruestung {
         return out;
     }
 
+    // ------------------------------------------------------------------ Rüstungssets
+    // Die helden.jar kennt genau drei Sets (set 0–2, mehr bricht das Laden ab). Set 0 ist immer das getragene: Umziehen tauscht die
+    // Nummern, damit RS, BE, Last und Bogen stimmen. Name und Kleidung je Set liegen in der DB (je Heldenschlüssel), Reihenfolge = Setnummer.
+    static final int SETS = 3;
+
+    private static int setNr(Element a) { return Heroes.num(a.getAttribute("set")); }
+
+    private static List<Element> imSet(Document d, Element held, int nr) {
+        List<Element> out = new ArrayList<>();
+        for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung")) if (setNr(a) == nr) out.add(a);
+        return out;
+    }
+
+    /** Je Setnummer {id, name, kleidung}; null = Set gibt es nicht. Sets aus der Helden-Software bekommen automatisch einen Namen. */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> setMeta(Document d, Element held) throws Exception {
+        List<Map<String, Object>> l = new ArrayList<>();
+        String js = db.get("sets-" + held.getAttribute("key"), "");
+        if (!js.isEmpty()) l.addAll(App.JSON.readValue(js, List.class));
+        while (l.size() < SETS) l.add(null);
+        for (int i = 0; i < SETS; i++) {
+            boolean belegt = i == 0;
+            for (Element a : imSet(d, held, i)) belegt |= SLOTS.contains(a.getAttribute("name"));
+            if (l.get(i) == null && belegt) l.set(i, neuesSet(l, null));
+        }
+        return l;
+    }
+
+    private static Map<String, Object> neuesSet(List<Map<String, Object>> l, String name) {
+        int id = 1;
+        while (true) { final int x = id; if (l.stream().noneMatch(m -> m != null && ((Number) m.get("id")).intValue() == x)) break; id++; }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("name", name == null ? "Set " + id : name);
+        m.put("kleidung", new ArrayList<>());
+        return m;
+    }
+
+    private void metaSpeichern(Element held, List<Map<String, Object>> l) throws Exception { db.put("sets-" + held.getAttribute("key"), App.JSON.writeValueAsString(l)); }
+
+    private List<Map<String, Object>> setListe(String file, Document d, Element held, List<Map<String, String>> plaetze, List<Map<String, Object>> inv) throws Exception {
+        Map<String, Map<String, Integer>> rs = new HashMap<>();
+        if (plaetze.stream().anyMatch(p -> p.keySet().stream().anyMatch(x -> x.startsWith("ruestung"))))
+            try { rs = setWerte(file); } catch (Exception e) { System.err.println("RS der Sets nicht berechenbar: " + e); }
+        Set<Object> da = new HashSet<>();
+        for (var i : inv) da.add(i.get("name"));
+        List<Map<String, Object>> out = new ArrayList<>(), l = setMeta(d, held);
+        for (int i = 0; i < SETS; i++) {
+            if (l.get(i) == null) continue;
+            Map<String, Object> m = new LinkedHashMap<>(l.get(i));
+            m.put("kleidung", ((List<?>) m.get("kleidung")).stream().filter(da::contains).toList());
+            m.put("aktiv", i == 0);
+            m.put("plaetze", plaetze.get(i));
+            m.put("rs", rs.get(String.valueOf(i + 1)));
+            out.add(m);
+        }
+        out.sort(Comparator.comparingInt(m -> ((Number) m.get("id")).intValue()));
+        return out;
+    }
+
+    private int setPos(List<Map<String, Object>> l, Object id) {
+        if (id == null) return 0;
+        for (int i = 0; i < SETS; i++) if (l.get(i) != null && id instanceof Number n && ((Number) l.get(i).get("id")).intValue() == n.intValue()) return i;
+        throw new IllegalArgumentException("Dieses Set gibt es nicht mehr. Bitte die Ausrüstung neu öffnen.");
+    }
+
+    /** op: neu (name, kopie), anziehen, name, weg, kleidung (item, an). */
+    @SuppressWarnings("unchecked")
+    synchronized String setAendern(String file, Map<?, ?> b) throws Exception {
+        katalog();
+        Document d = adv.read(file);
+        Element held = (Element) d.getElementsByTagName("held").item(0), al = liste(d, held, "ausrüstungen");
+        List<Map<String, Object>> l = setMeta(d, held);
+        String op = App.str(b.get("setOp"));
+        int p = "neu".equals(op) ? -1 : setPos(l, b.get("set"));
+        String name = null;
+        if (op.equals("neu") || op.equals("name")) {
+            name = b.get("name") == null ? "" : App.str(b.get("name")).trim();
+            if (name.isEmpty() || name.length() > 40) throw new IllegalArgumentException("Bitte dem Set einen Namen geben (höchstens 40 Zeichen), z. B. „Fest“.");
+            for (int i = 0; i < SETS; i++) if (i != p && l.get(i) != null && name.equalsIgnoreCase(String.valueOf(l.get(i).get("name")))) throw new IllegalArgumentException("Ein Set „" + name + "“ gibt es schon.");
+        }
+        String text;
+        switch (op) {
+            case "neu" -> {
+                p = l.indexOf(null);
+                if (p < 0) throw new IllegalArgumentException("Mehr als " + SETS + " Sets speichert die helden.jar nicht. Bitte eines löschen oder umbauen.");
+                l.set(p, neuesSet(l, name));
+                for (Element a : imSet(d, held, p)) al.removeChild(a);
+                if (Boolean.TRUE.equals(b.get("kopie"))) {
+                    for (Element a : imSet(d, held, 0)) { Element c = (Element) a.cloneNode(true); c.setAttribute("set", String.valueOf(p)); al.appendChild(c); }
+                    l.get(p).put("kleidung", new ArrayList<>((List<Object>) l.get(0).get("kleidung")));
+                }
+                text = "Set „" + name + "“ angelegt";
+            }
+            case "anziehen" -> {
+                List<Element> alt = imSet(d, held, 0), neu = imSet(d, held, p);
+                for (Element a : alt) a.setAttribute("set", String.valueOf(p));
+                for (Element a : neu) a.setAttribute("set", "0");
+                Collections.swap(l, 0, p);
+                text = held.getAttribute("name") + " trägt jetzt „" + l.get(0).get("name") + "“";
+            }
+            case "name" -> { l.get(p).put("name", name); text = "Set heißt jetzt „" + name + "“"; }
+            case "weg" -> {
+                if (p == 0) throw new IllegalArgumentException("„" + l.get(0).get("name") + "“ wird gerade getragen. Erst ein anderes Set anziehen.");
+                for (Element a : imSet(d, held, p)) al.removeChild(a);
+                text = "Set „" + l.get(p).get("name") + "“ gelöscht, die Sachen bleiben im Gepäck";
+                l.set(p, null);
+            }
+            case "kleidung" -> {
+                String item = App.str(b.get("item"));
+                Element g = imGepaeck(liste(d, held, "gegenstände"), item);
+                if (g == null) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + item + " nicht dabei.");
+                List<Object> kl = (List<Object>) l.get(p).get("kleidung");
+                kl.remove(item);
+                if (Boolean.TRUE.equals(b.get("an"))) kl.add(item);
+                text = item + (Boolean.TRUE.equals(b.get("an")) ? " gehört jetzt zu" : " gehört nicht mehr zu") + " „" + l.get(p).get("name") + "“";
+            }
+            default -> throw new IllegalArgumentException("Unbekannte Änderung am Set: " + op);
+        }
+        if (List.of("neu", "anziehen", "weg").contains(op)) speichern(file, d);
+        metaSpeichern(held, l);
+        return text;
+    }
+
     Map<String, Object> zustand(String file) throws Exception {
         Document d = adv.read(file);
         Element held = (Element) d.getElementsByTagName("held").item(0);
@@ -378,14 +502,15 @@ public class Ausruestung {
             if (!itemName(g).equals(n)) { m.put("eigen", true); m.put("basis", n); m.put("text", kat(itemName(g)).get("text")); }
             inv.add(m);
         }
-        Map<String, String> plaetze = new LinkedHashMap<>();
+        List<Map<String, String>> plaetze = new ArrayList<>();
+        for (int i = 0; i < SETS; i++) plaetze.add(new LinkedHashMap<>());
         for (Element a : kinder(liste(d, held, "ausrüstungen"), "heldenausruestung")) {
             String slot = a.getAttribute("name");
-            if (!SLOTS.contains(slot) || !"0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set"))) continue;
+            if (!SLOTS.contains(slot) || setNr(a) >= SETS) continue;
             String w = !a.getAttribute("waffenname").isBlank() ? a.getAttribute("waffenname") : !a.getAttribute("ruestungsname").isBlank() ? a.getAttribute("ruestungsname") : a.getAttribute("schildname");
             for (Element g : kinder(liste(d, held, "gegenstände"), "gegenstand"))
                 if (g.getAttribute("name").equals(w) && slot(g).equals(slot(a)) && kinder(g, "Wesen").isEmpty()) { w = itemName(g); break; }
-            plaetze.put(slot, w + (a.getAttribute("talent").isBlank() ? "" : " (" + a.getAttribute("talent") + ")"));
+            plaetze.get(setNr(a)).put(slot, w + (a.getAttribute("talent").isBlank() ? "" : " (" + a.getAttribute("talent") + ")"));
         }
         List<String> kampftalente = new ArrayList<>();
         Element tl = Heroes.first(held, "talentliste");
@@ -400,7 +525,7 @@ public class Ausruestung {
         s.put("lastBe", lastBe(gewicht, tk));
         s.put("name", held.getAttribute("name"));
         s.put("inventar", inv);
-        s.put("plaetze", plaetze);
+        s.put("sets", setListe(file, d, held, plaetze, inv));
         s.put("kampftalente", kampftalente);
         s.put("gewichtUnzen", Math.round(gewicht));
         s.put("gewichtStein", Math.round(gewicht / 40.0 * 10) / 10.0); // 1 Stein = 40 Unzen
@@ -584,20 +709,23 @@ public class Ausruestung {
         return text;
     }
 
-    /** Waffe/Rüstung/Schild auf einen Platz legen (Set 0). name leer = Platz leeren. */
-    synchronized String anlegen(String file, String slot, String name, String talent) throws Exception {
+    /** Waffe/Rüstung/Schild auf einen Platz des Sets legen (setId null = getragenes). name leer = Platz leeren. */
+    synchronized String anlegen(String file, Object setId, String slot, String name, String talent) throws Exception {
         if (!SLOTS.contains(slot)) throw new IllegalArgumentException("Unbekannter Ausrüstungsplatz.");
         Document d = adv.read(file);
         Element held = (Element) d.getElementsByTagName("held").item(0);
         Element al = liste(d, held, "ausrüstungen");
-        for (Element a : kinder(al, "heldenausruestung")) if (a.getAttribute("name").equals(slot) && "0".equals(a.getAttribute("set").isEmpty() ? "0" : a.getAttribute("set"))) al.removeChild(a);
+        List<Map<String, Object>> meta = setMeta(d, held);
+        int set = setPos(meta, setId);
+        metaSpeichern(held, meta); // Set bleibt bestehen, auch wenn der letzte Platz geleert wird
+        for (Element a : imSet(d, held, set)) if (a.getAttribute("name").equals(slot)) al.removeChild(a);
         if (name == null || name.isBlank()) { speichern(file, d); return "Platz geleert"; }
         Element geg = imGepaeck(liste(d, held, "gegenstände"), name);
         if (geg == null) throw new IllegalArgumentException(held.getAttribute("name") + " hat " + name + " nicht dabei. Erst ins Inventar aufnehmen.");
         String basis = geg.getAttribute("name"), art = String.valueOf(artikel(basis).get("art"));
         Element a = d.createElement("heldenausruestung");
         a.setAttribute("name", slot);
-        a.setAttribute("set", "0");
+        a.setAttribute("set", String.valueOf(set));
         a.setAttribute("slot", slot(geg));
         if (slot.startsWith("nkwaffe")) {
             if (!art.contains("Nahkampfwaffe")) throw new IllegalArgumentException(name + " ist keine Nahkampfwaffe (laut helden.jar: " + art + ").");
@@ -625,7 +753,7 @@ public class Ausruestung {
         }
         al.insertBefore(a, al.getFirstChild());
         speichern(file, d);
-        return name + " angelegt";
+        return name + (set == 0 ? " angelegt" : " zum Set „" + meta.get(set).get("name") + "“ gelegt");
     }
 
     /** Bruchfaktor aus der Waffentabelle des Arsenals (Regeldaten): „… Länge BF INI … DK 1W+3 12/4 60 90 2 +1 …“. Ohne Daten 0. */
@@ -770,6 +898,33 @@ public class Ausruestung {
 
     /** LeP, Wundschwelle und RS je Zone, wie die helden.jar sie für den Bogen rechnet (XMLDatenGenerator). */
     Map<String, Object> kampfwerte(String file) throws Exception {
+        Element root = daten(file);
+        Map<String, Object> m = new LinkedHashMap<>();
+        Element le = Heroes.first(root, "lebensenergie");
+        m.put("le", le == null ? null : num(Heroes.first(le, "akt")));
+        Element ws = Heroes.first(root, "wundschwelle");
+        m.put("ws", ws == null ? null : num(ws));
+        m.put("rs", setWerte(root).getOrDefault("1", Map.of())); // Set 1 der Jar = set 0 im XML = getragen
+        return m;
+    }
+
+    private Map<String, Map<String, Integer>> setWerte(String file) throws Exception { return setWerte(daten(file)); }
+
+    /** RS je Zone und BE je Kampfset („1“–„3“, Zonenmodell). */
+    private static Map<String, Map<String, Integer>> setWerte(Element root) {
+        Map<String, Map<String, Integer>> out = new LinkedHashMap<>();
+        for (Element k : Heroes.all(root, "kampfset")) {
+            Element rz = Heroes.first(k, "ruestungzonen");
+            if (rz == null) continue;
+            Map<String, Integer> rs = new LinkedHashMap<>();
+            for (String z : List.of("kopf", "brust", "ruecken", "bauch", "linkerarm", "rechterarm", "linkesbein", "rechtesbein", "gesamtschutz", "behinderung"))
+                if (Heroes.first(rz, z) != null) rs.put(z, num(Heroes.first(rz, z)));
+            out.putIfAbsent(k.getAttribute("nr"), rs);
+        }
+        return out;
+    }
+
+    private Element daten(String file) throws Exception {
         Path p = heroes.file(file);
         synchronized (jar) {
             ClassLoader l = jar.loader(), old = Thread.currentThread().getContextClassLoader();
@@ -779,18 +934,7 @@ public class Ausruestung {
                 Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
                 Object h = ((List<?>) Creation.call(xp, "ladeHelden", p.toFile())).get(0);
                 org.w3c.dom.Document d = (org.w3c.dom.Document) Creation.call(l.loadClass("helden.plugin.datenxmlplugin.XMLDatenGenerator"), "genDaten", h, 3);
-                Element root = d.getDocumentElement();
-                Map<String, Object> m = new LinkedHashMap<>();
-                Element le = Heroes.first(root, "lebensenergie");
-                m.put("le", le == null ? null : num(Heroes.first(le, "akt")));
-                Element ws = Heroes.first(root, "wundschwelle");
-                m.put("ws", ws == null ? null : num(ws));
-                Element rz = Heroes.first(root, "ruestungzonen");
-                Map<String, Integer> rs = new LinkedHashMap<>();
-                if (rz != null) for (String z : List.of("kopf", "brust", "ruecken", "bauch", "linkerarm", "rechterarm", "linkesbein", "rechtesbein", "gesamtschutz", "behinderung"))
-                    if (Heroes.first(rz, z) != null) rs.put(z, num(Heroes.first(rz, z)));
-                m.put("rs", rs);
-                return m;
+                return d.getDocumentElement();
             } finally { Thread.currentThread().setContextClassLoader(old); }
         }
     }
@@ -904,7 +1048,7 @@ public class Ausruestung {
         m.post("/api/heroes/{file}/ausruestung", ctx -> {
             String file = heroes.file(ctx.pathParam("file")).getFileName().toString();
             Map<?, ?> b = ctx.bodyAsClass(Map.class);
-            String text = b.get("slot") != null ? anlegen(file, App.str(b.get("slot")), App.str(b.get("name")), App.str(b.get("talent")))
+            String text = b.get("setOp") != null ? setAendern(file, b) : b.get("slot") != null ? anlegen(file, b.get("set"), App.str(b.get("slot")), App.str(b.get("name")), App.str(b.get("talent")))
                     : aendern(file, App.str(b.get("name")), b.get("anzahl") instanceof Number n ? n.intValue() : 1, Boolean.TRUE.equals(b.get("kaufen")));
             ctx.json(Map.of("text", text, "zustand", zustand(file)));
         });
@@ -955,7 +1099,8 @@ public class Ausruestung {
                 throw new IllegalStateException("Ausrüstung ändern geht erst, wenn der Meister den Helden übernommen hat.");
             Map<?, ?> b = ctx.bodyAsClass(Map.class);
             String text;
-            if (b.get("slot") != null) text = anlegen(file, App.str(b.get("slot")), App.str(b.get("name")), App.str(b.get("talent")));
+            if (b.get("setOp") != null) text = setAendern(file, b);
+            else if (b.get("slot") != null) text = anlegen(file, b.get("set"), App.str(b.get("slot")), App.str(b.get("name")), App.str(b.get("talent")));
             else {
                 int n = b.get("anzahl") instanceof Number x ? x.intValue() : 1;
                 if (n > 0) throw new IllegalStateException("Einkaufen geht über den Warenkorb: erst hineinlegen, dann an den Meister schicken.");

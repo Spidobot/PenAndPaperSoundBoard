@@ -257,7 +257,9 @@ async function katalogLaden(){if(!KAT){KAT=(await api('/api/katalog')).filter(x=
 function kreuzerText(k){if(!k)return '0 K';const t=[];for(const[w,n]of[[1000,'D'],[100,'S'],[10,'H'],[1,'K']]){const c=Math.floor(k/w);k-=c*w;if(c)t.push(c+' '+n)}return t.join(' ')}
 const SLOTNAME={nkwaffe1:'Nahkampfwaffe 1',nkwaffe2:'Nahkampfwaffe 2',fkwaffe1:'Fernkampfwaffe',schild1:'Schild / Parierwaffe',ruestung1:'Rüstung 1',ruestung2:'Rüstung 2',ruestung3:'Rüstung 3',ruestung4:'Rüstung 4',ruestung5:'Rüstung 5',ruestung6:'Rüstung 6'};
 const SLOTART={nkwaffe1:'Nahkampfwaffe',nkwaffe2:'Nahkampfwaffe',fkwaffe1:'Fernkampfwaffe',schild1:'Schild',ruestung1:'Rüstung',ruestung2:'Rüstung',ruestung3:'Rüstung',ruestung4:'Rüstung',ruestung5:'Rüstung',ruestung6:'Rüstung'};
-function ausrHtml(z,meister,ohneEinkauf){
+const setRsText=r=>r?`RS ${r.gesamtschutz??0}, BE ${r.behinderung??0} <span class="small mut">(Kopf ${r.kopf}, Brust ${r.brust}, Rücken ${r.ruecken}, Bauch ${r.bauch}, Arme ${r.linkerarm}/${r.rechterarm}, Beine ${r.linkesbein}/${r.rechtesbein}; BE laut helden.jar)</span>`:'keine Rüstung';
+function ausrHtml(z,meister,ohneEinkauf,setId){
+  const set=z.sets.find(s=>s.id===setId)||z.sets.find(s=>s.aktiv);z={...z,plaetze:set.plaetze};
   const laden=z.laden||{},fak=laden.faktor||100;
   const ruest=Object.keys(z.plaetze).filter(s=>s.startsWith('ruestung')).length;
   const slots=['nkwaffe1','nkwaffe2','fkwaffe1','schild1',...['ruestung1','ruestung2','ruestung3','ruestung4','ruestung5','ruestung6'].slice(0,Math.max(1,ruest+1))];
@@ -268,7 +270,14 @@ function ausrHtml(z,meister,ohneEinkauf){
       <td>${cand.length?`<select class="aw-name" aria-label="${SLOTNAME[s]} wählen"><option value="">– ablegen –</option>${cand.map(i=>`<option${(z.plaetze[s]||'').startsWith(i.name)?' selected':''}>${esc(i.name)}</option>`).join('')}</select>
         ${waffe?`<select class="aw-tal" aria-label="Talent">${tal.map(t=>`<option${(z.plaetze[s]||'').includes('('+t+')')?' selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
         <button class="btn sm" data-aw-anlegen>Übernehmen</button>`:'<span class="small mut">nichts Passendes im Gepäck</span>'}</td></tr>`};
-  const teilAngelegt=`    <h4>Angelegt</h4><div class="tw"><table class="small zebra"><tbody>${slots.map(slotZeile).join('')}</tbody></table></div>
+  const teilAngelegt=`    <h4>Rüstungssets</h4>
+    <div class="row" style="align-items:center">${z.sets.map(s=>`<button class="btn sm${s.id===set.id?' pri':''}" data-aw-set="${s.id}" aria-pressed="${s.id===set.id}">${esc(s.name)}${s.aktiv?' (getragen)':''}</button>`).join('')}</div>
+    <p><b>${esc(set.name)}</b>: ${setRsText(set.rs)}</p>
+    <div class="row" style="align-items:center">${set.aktiv?'':'<button class="btn sm pri" data-aw-op="anziehen">Dieses Set anziehen</button><button class="btn sm" data-aw-op="weg">Set löschen</button>'}
+      <input type="text" class="aw-setname" maxlength="40" placeholder="Name, z. B. Fest" style="width:170px" aria-label="Name des Sets"><button class="btn sm" data-aw-op="name">Umbenennen</button>
+      ${z.sets.length<3?'<button class="btn sm" data-aw-op="kopie">Neues Set als Kopie des getragenen</button><button class="btn sm" data-aw-op="neu">Neues leeres Set</button>':'<span class="small mut">Drei Sets sind das Maximum der helden.jar.</span>'}</div>
+    <h4>${set.aktiv?'Angelegt':'Im Set „'+esc(set.name)+'“'}</h4><div class="tw"><table class="small zebra"><tbody>${slots.map(slotZeile).join('')}<tr><td><b>Kleidung</b></td><td>${set.kleidung.map(k=>`${esc(k)} <button class="btn sm" data-aw-kl="${esc(k)}" aria-label="${esc(k)} aus dem Set nehmen">✕</button>`).join(' ')||'<span class="mut">nichts</span>'}</td>
+      <td>${(c=>c.length?`<select class="aw-kl" aria-label="Kleidung wählen">${c.map(i=>`<option>${esc(i.name)}</option>`).join('')}</select> <button class="btn sm" data-aw-klan>Dazu</button>`:'<span class="small mut">nichts Passendes im Gepäck</span>')(z.inventar.filter(i=>i.art==='Gegenstand'&&!set.kleidung.includes(i.name)))}</td></tr></tbody></table></div>
     <h4>Im Gepäck</h4><div class="tw"><table class="small zebra"><thead><tr><th>Gegenstand</th><th>Anzahl</th><th>Gewicht</th><th>Wert</th><th></th></tr></thead><tbody>
       ${z.inventar.map(i=>`<tr data-item="${esc(i.name)}"><td>${esc(i.name)} <span class="small mut">${i.eigen?'eigen'+(i.art!=='Gegenstand'?', Werte wie '+esc(i.basis):''):esc(i.art)}</span>${i.text?`<div class="small mut">${esc(i.text)}</div>`:''}</td><td class="mono">${i.anzahl}</td>
         <td class="mono small">${i.gewicht!=null?Math.round(i.gewicht*i.anzahl)+' U':''}</td><td class="mono small">${i.preis!=null?kreuzerText(i.preis*i.anzahl):''}</td>
@@ -286,18 +295,28 @@ function ausrHtml(z,meister,ohneEinkauf){
 ${ohneEinkauf?teilAngelegt:meister?teilAngelegt+teilEinkauf:'<p class="small mut">Einkaufen geht über den Laden (Startseite, Kachel „Laden“): Warenkorb, der Meister gibt frei. Gekaufte Waffen, Schilde und Rüstungen legst du hier unter „Angelegt“ an, gekaufte Tiere stehen bei den Begleitern.</p>'+teilAngelegt}
     <datalist id="katlist"></datalist></div>`}
 /** Ausrüstung in root anzeigen und bedienen. nachher(z) wird nach jeder Änderung aufgerufen. */
-async function ausrOeffnen(root,base,meister,ohneEinkauf){let z;
+async function ausrOeffnen(root,base,meister,ohneEinkauf){let z,setId=null;
   try{[z]=await Promise.all([api(base+'/ausruestung'),katalogLaden()])}catch(e){root.innerHTML=`<p class="mut">${esc(e.message)}</p>`;return}
-  const zeigen=()=>{root.innerHTML=ausrHtml(z,meister,ohneEinkauf);const dl=root.querySelector('#katlist');if(dl)dl.innerHTML=KAT.map(k=>`<option value="${esc(k.name)}">${esc(k.art)} · ${kreuzerText(k.ladenpreis??k.preis)}</option>`).join('')};
+  const zeigen=()=>{root.innerHTML=ausrHtml(z,meister,ohneEinkauf,setId);const dl=root.querySelector('#katlist');if(dl)dl.innerHTML=KAT.map(k=>`<option value="${esc(k.name)}">${esc(k.art)} · ${kreuzerText(k.ladenpreis??k.preis)}</option>`).join('')};
   zeigen();
-  const senden=async body=>{try{const r=await api(base+'/ausruestung',{method:'POST',body});toast(r.text);z=r.zustand;zeigen()}catch(x){toastErr(x.message)}};
+  const senden=async body=>{try{const r=await api(base+'/ausruestung',{method:'POST',body});toast(r.text);z=r.zustand;zeigen();return true}catch(x){toastErr(x.message)}};
+  const aktSet=()=>(z.sets.find(s=>s.id===setId)||z.sets.find(s=>s.aktiv)).id;
   root.oninput=e=>{if(!e.target.closest('.aw-neu,.aw-anz'))return;const n=root.querySelector('.aw-neu').value,a=+root.querySelector('.aw-anz').value||1,k=KAT.find(x=>x.name===n),p=root.querySelector('.aw-preis');
     p.textContent=k?`Preis: ${kreuzerText(k.ladenpreis*a)}`+(k.ladenpreis!==k.preis?` (Standard ${kreuzerText(k.preis*a)})`:''):''};
   root.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
     if(b.dataset.awAdd!==undefined){const n=root.querySelector('.aw-neu').value.trim(),a=+root.querySelector('.aw-anz').value||1;if(!n)return toast('Erst einen Gegenstand aus der Liste wählen');
       if(!KAT.some(k=>k.name===n))return toastErr('„'+n+'“ kennt die helden.jar nicht. Bitte aus der Liste wählen.');senden({name:n,anzahl:a,kaufen:b.dataset.awAdd==='1'})}
+    if(b.dataset.awSet){setId=+b.dataset.awSet;zeigen()}
+    if(b.dataset.awOp){const op=b.dataset.awOp,name=root.querySelector('.aw-setname').value.trim();
+      if(/name|neu|kopie/.test(op)&&!name)return toast('Erst links einen Namen für das Set eintragen, z. B. „Fest“');
+      if(op==='weg'&&b.dataset.ask!=='1'){b.dataset.ask='1';b.textContent='Wirklich löschen?';return}
+      const alt=z.sets.map(s=>s.id),ok=await senden(/neu|kopie/.test(op)?{setOp:'neu',name,kopie:op==='kopie'}:{setOp:op,set:aktSet(),name});
+      if(ok&&/neu|kopie/.test(op)){setId=z.sets.find(s=>!alt.includes(s.id)).id;zeigen()}
+      if(ok&&op==='anziehen'&&typeof iniHeldenSync==='function')iniHeldenSync()}
+    if(b.dataset.awKl)senden({setOp:'kleidung',set:aktSet(),item:b.dataset.awKl,an:false});
+    if(b.dataset.awKlan!==undefined)senden({setOp:'kleidung',set:aktSet(),item:root.querySelector('.aw-kl').value,an:true});
     if(b.dataset.awWeg){senden({name:b.closest('[data-item]').dataset.item,anzahl:-(+b.dataset.awWeg)})}
-    if(b.dataset.awAnlegen!==undefined){const tr=b.closest('[data-slot]'),t=tr.querySelector('.aw-tal');senden({slot:tr.dataset.slot,name:tr.querySelector('.aw-name').value,talent:t?t.value:''})}}}
+    if(b.dataset.awAnlegen!==undefined){const tr=b.closest('[data-slot]'),t=tr.querySelector('.aw-tal');senden({set:aktSet(),slot:tr.dataset.slot,name:tr.querySelector('.aw-name').value,talent:t?t.value:''})}}}
 
 /* ---------- Laden-Browser (Meister und Spieler): stöbern nach Kategorien, suchen, sortieren ----------
    opt: {meister, kaufen(name,anzahl,geschenkt) → Promise, preisSetzen(name,kreuzer|null) → Promise} */

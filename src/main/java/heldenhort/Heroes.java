@@ -186,7 +186,7 @@ public final class Heroes {
         List<String> ruestung = new ArrayList<>();
         for (Element w : all(held, "heldenausruestung")) {
             String r = w.getAttribute("ruestungsname").trim();
-            if (!r.isEmpty() && !ruestung.contains(r)) ruestung.add(r);
+            if (!r.isEmpty() && num(w.getAttribute("set")) == 0 && !ruestung.contains(r)) ruestung.add(r);
         }
         h.put("ruestung", ruestung);
         // Meldungen der Regelprüfung, die die helden.jar als Ereignis in den Helden schreibt

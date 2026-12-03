@@ -853,16 +853,20 @@ let iniSyncLauf=null;
 async function iniHeldenSync(){if(cur==null)return;if(iniSyncLauf)return iniSyncLauf;
   iniSyncLauf=(async()=>{const sid=cur,hs=sessHeroes(),files=new Set(hs.map(h=>h.file));let neu=0;
   const vorher=INI.kaempfer.length;INI.kaempfer=INI.kaempfer.filter(k=>!k.held||files.has(k.file));let weg=vorher-INI.kaempfer.length;
-  for(const h of hs){if(INI.kaempfer.some(k=>k.file===h.file))continue;let kw={};try{kw=await api('/api/heroes/'+encodeURIComponent(h.file)+'/kampfwerte')}catch(e){}
+  for(const h of hs){let kw={};try{kw=await api('/api/heroes/'+encodeURIComponent(h.file)+'/kampfwerte')}catch(e){}
     if(sid!==cur)return;
-    const rsZ=kw.rs||{};INI.kaempfer.push({id:iniId(),file:h.file,name:h.name,held:true,basis:h.iniBasis??0,info:(h.iniInfo||'')+(rsZ.behinderung?', Rüstungs-BE '+rsZ.behinderung+' (bei Mod. abziehen, wenn ihr mit BE auf die INI spielt)':''),wurf:'',mod:'',
+    const rsZ=kw.rs||{},da=INI.kaempfer.find(k=>k.file===h.file);
+    if(da){ // anderes Rüstungsset angezogen: RS nachziehen (von Hand geänderter RS bleibt, solange die Rüstung gleich ist)
+      if(kw.rs&&JSON.stringify(da.rsZ||{})!==JSON.stringify(rsZ)){da.rsZ=rsZ;da.rs=rsZ.gesamtschutz??0;da.info=(h.iniInfo||'')+(rsZ.behinderung?', Rüstungs-BE '+rsZ.behinderung+' (bei Mod. abziehen, wenn ihr mit BE auf die INI spielt)':'');neu++;toast(h.name+': andere Rüstung, RS jetzt '+da.rs)}
+      continue}
+    INI.kaempfer.push({id:iniId(),file:h.file,name:h.name,held:true,basis:h.iniBasis??0,info:(h.iniInfo||'')+(rsZ.behinderung?', Rüstungs-BE '+rsZ.behinderung+' (bei Mod. abziehen, wenn ihr mit BE auf die INI spielt)':''),wurf:'',mod:'',
       le:kw.le??'',leMax:kw.le??'',ws:kw.ws??'',rs:rsZ.gesamtschutz??0,rsZ,notiz:''});neu++}
   if(INI.dran&&!INI.kaempfer.some(k=>k.id===INI.dran))INI.dran='';
   iniZeigen();if(neu||weg)iniSpeichern()})();
   try{await iniSyncLauf}finally{iniSyncLauf=null}}
 $('#iniWurf').onclick=()=>{let n=0;for(const k of INI.kaempfer)if(!k.held&&(k.wurf===''||k.wurf==null)){k.wurf=1+Math.floor(Math.random()*6);n++}iniZeigen();iniSpeichern();
   toast(n?n+' Gegner: je 1W6 gewürfelt':INI.kaempfer.some(k=>!k.held)?'Alle Gegner haben schon einen Wurf':'Noch keine Gegner eingetragen')};
-$('#iniNext').onclick=()=>{const r=iniReihe();if(!r.length)return;const i=r.findIndex(k=>k.id===INI.dran);
+$('#iniNext').onclick=()=>{iniHeldenSync();const r=iniReihe();if(!r.length)return;const i=r.findIndex(k=>k.id===INI.dran);
   if(i<0)INI.dran=r[0].id;else if(i===r.length-1){INI.runde++;INI.dran=r[0].id;toast('Kampfrunde '+INI.runde)}else INI.dran=r[i+1].id;iniZeigen();iniSpeichern()};
 $('#iniEnde').onclick=()=>{if(!INI.kaempfer.length)return;if($('#iniEnde').dataset.ask!=='1'){$('#iniEnde').dataset.ask='1';$('#iniEnde').textContent='Wirklich beenden?';return}
   $('#iniEnde').dataset.ask='';$('#iniEnde').textContent='Kampf beenden';INI={...INI,kaempfer:[],runde:1,dran:''};iniZeigen();iniSpeichern();iniHeldenSync();toast('Kampf beendet, Gegner entfernt')};
