@@ -208,7 +208,7 @@ public final class Heroes {
      */
     static String lesbar(String s) {
         if (s == null) return "";
-        String t = s.replaceAll("\\b\\d{12,}\\b", " ").replaceAll("\\s+", " ").trim(); // Zeitstempel der helden.jar
+        String t = s.replaceAll("\\b\\d{12,}\\b", " ").replaceAll("[^\\S\\n]+", " ").replaceAll(" ?\\n ?", "\n").trim(); // Zeitstempel der helden.jar; Zeilenumbrüche bleiben
         t = t.replaceFirst("(?i)^Die folgenden Vor- bzw\\. Nachteile unterliegen der Meistergenehmigung:\\s*", "Vor-/Nachteil braucht deine Genehmigung: ");
         t = t.replaceFirst("(?i)^Die folgenden Sonderfertigkeiten unterliegen der Meistergenehmigung:\\s*", "Sonderfertigkeit braucht deine Genehmigung: ");
         t = t.replaceFirst("(?i)^Meistergenehmigung notwendig$", "");

@@ -525,12 +525,12 @@ function renderFg(force){
   // Offene Anfragen oben, entschiedene eingeklappt unter „Erledigt“
   const isOpen=r=>r.items.some(i=>i.status==='offen');
   const card=r=>`<div class="card"><div class="spread"><h3>${esc(r.hero)}</h3><span class="small mut">${esc(r.player)} · ${esc(r.created)}</span></div>
-   ${r.items.map(i=>{const fix=['STEIG','DEL'].includes(i.kind)&&i.status!=='offen'; // ausgeführte Steigerungen lassen sich nicht mehr ändern
+   ${r.items.map(i=>{const fix=['STEIG','DEL','XML'].includes(i.kind)&&i.status!=='offen'; // ausgeführte Steigerungen lassen sich nicht mehr ändern
      const btn=(s,l,c)=>i.status===s?'':`<button class="btn sm ${c}" data-fg="${i.id}" data-s="${s}">${l}</button>`;
      return `<div style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
-     <div class="spread"><span>${esc(i.text)}</span><span class="pill ${ST[i.status]}">${esc(i.status)}</span></div>
+     <div class="spread"><span style="white-space:pre-line">${esc(i.text)}</span><span class="pill ${ST[i.status]}">${esc(i.status)}</span></div>
      ${(i.status!=='offen'&&!(i.kind==='MG'&&fgEdit.has(i.id)))?`<div class="spread small mut"><span>${esc(i.comment||'')}</span>${i.kind==='MG'&&!['zurückgezogen','überholt'].includes(i.status)?`<button class="btn sm" data-fgedit="${i.id}">Entscheidung ändern</button>`:''}</div>`:fix?'':`<div class="row" style="flex-wrap:nowrap"><input type="text" placeholder="Kommentar an den Spieler (bei Ändern Pflicht)" value="${esc(i.comment)}" data-fgc="${i.id}">
-       ${btn('freigegeben','Freigeben','pri')}${['STEIG','DEL'].includes(i.kind)?'':btn('geändert','Ändern','')}${btn('abgelehnt','Ablehnen','danger')}${fgEdit.has(i.id)?`<button class="btn sm" data-fgcancel="${i.id}">Abbrechen</button>`:''}</div>
+       ${btn('freigegeben','Freigeben','pri')}${['STEIG','DEL','XML'].includes(i.kind)?'':btn('geändert','Ändern','')}${btn('abgelehnt','Ablehnen','danger')}${fgEdit.has(i.id)?`<button class="btn sm" data-fgcancel="${i.id}">Abbrechen</button>`:''}</div>
        <div class="small err" data-fghint="${i.id}" hidden>Bei „Ändern“ bitte kurz ins Feld schreiben, was du geändert hast. Ohne Änderung einfach „Freigeben“ oder „Abbrechen“.</div>`}
    </div>`}).join('')}</div>`;
   const o=fg.filter(isOpen),d=fg.filter(r=>!isOpen(r)),was=!$('#fgdone')||$('#fgdone').open; // standardmäßig ausgeklappt, Zuklappen bleibt erhalten

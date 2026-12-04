@@ -38,6 +38,7 @@ public final class App {
             if (n > 0) mail.notifyMeister("Freigabe nötig: " + h.get("name"), "Im per FTP abgelegten Helden „" + h.get("name") + "“ (" + file + ") sind " + n + " Punkt(e) mit Meistergenehmigung vermerkt. Siehe „Freigaben“.");
         };
         Advance advance = new Advance(db, heroes, jar, accounts, mail);
+        XmlErsatz ersatz = new XmlErsatz(db, heroes, accounts, advance, mail);
         Begleiter begleiter = new Begleiter(db, advance, regeln, accounts, mail, jar);
         BEGLEITER = begleiter;
         advance.begleiter = begleiter;
@@ -360,6 +361,12 @@ public final class App {
                     catch (IllegalArgumentException gone) { c = (c.isEmpty() ? "" : c + " · ") + "war schon weg"; }
                 }
             }
+            if (!kp.isEmpty() && "XML".equals(kp.get(0).get("kind"))) {
+                if (!"offen".equals(kp.get(0).get("status"))) throw new IllegalStateException("Über diesen XML-Ersatz ist schon entschieden");
+                if (st.equals("geändert")) throw new IllegalArgumentException("XML-Ersatz bitte freigeben oder ablehnen");
+                String r = ersatz.entschieden(str(kp.get(0).get("payload")), st.equals("freigegeben"));
+                c = (c.isEmpty() ? "" : c + " · ") + r;
+            }
             if (!kp.isEmpty() && "STEIG".equals(kp.get(0).get("kind"))) {
                 if (!"offen".equals(kp.get(0).get("status"))) throw new IllegalStateException("Über diese Steigerung ist schon entschieden");
                 if (st.equals("geändert")) throw new IllegalArgumentException("Steigerungen bitte freigeben oder ablehnen");
@@ -580,6 +587,8 @@ public final class App {
                 waffenPruefen(h, regeln);
                 var del = db.query("SELECT id FROM approval_item WHERE kind='DEL' AND payload=? AND status='offen'", h.get("file"));
                 if (!del.isEmpty()) h.put("delAnfrage", del.get(0).get("id"));
+                var xa = db.query("SELECT id FROM approval_item WHERE kind='XML' AND payload=? AND status='offen'", h.get("file"));
+                if (!xa.isEmpty()) h.put("xmlAnfrage", xa.get(0).get("id"));
                 out.add(h);
             }
             ctx.json(out);
@@ -637,6 +646,7 @@ public final class App {
             if (it.isEmpty()) throw new NotFoundResponse("Diese Anfrage gibt es nicht (mehr).");
             if (!"offen".equals(it.get(0).get("status"))) throw new IllegalStateException("Der Meister hat schon entschieden: " + it.get(0).get("status"));
             db.exec("UPDATE approval_item SET status='zurückgezogen', comment='vom Spieler zurückgezogen' WHERE id=?", ctx.pathParam("item"));
+            if ("XML".equals(it.get(0).get("kind"))) ersatz.zurueckgezogen(file);
             mail.notifyMeister("Anfrage zurückgezogen: " + it.get(0).get("text"), a.get("name") + " hat die Anfrage „" + it.get(0).get("text") + "“ zurückgezogen.");
             ctx.json(Map.of("ok", true));
         });
@@ -650,6 +660,7 @@ public final class App {
             byte[] xml = f.content().readAllBytes();
             ctx.json(Map.of("file", heldAnnehmen(db, mail, heroes, advance, a, xml, "als XML hochgeladen")));
         });
+        ersatz.routes(s);
         new Fernbild(accounts, (a, xml) -> heldAnnehmen(db, mail, heroes, advance, a, xml, "in der Helden-Software im Browser erstellt")).routes(s);
 
         // Regel-Info zu Vor-/Nachteilen/SF: eigener Text des Meisters (die helden.jar liefert keine Beschreibungen)
