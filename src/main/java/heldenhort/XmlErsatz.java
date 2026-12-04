@@ -58,7 +58,7 @@ public final class XmlErsatz {
             catch (Exception e) { throw new IllegalArgumentException("Die helden.jar kann diese XML nicht laden: " + e.getMessage()); }
             finally { Files.deleteIfExists(tmp); }
             List<String> d = delta(alt, xml);
-            if (d.isEmpty()) throw new IllegalArgumentException("Die hochgeladene XML hat dieselben Werte wie der Held in Heldenhort. Es gibt nichts zu ersetzen.");
+            if (d.isEmpty()) d.add("• Keine Unterschiede zur Fassung in Heldenhort (gleiche Datei)");
             if (!behalten.isEmpty()) d.add("• Eigene Namen beibehalten: " + String.join("; ", behalten));
             String name = App.str(Heroes.parse(alt).get("name"));
             // ältere offene Ersatz-Anfrage zu diesem Helden gilt nicht mehr
