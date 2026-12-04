@@ -50,13 +50,16 @@ public final class XmlErsatz {
             byte[] xml;
             try (var in = f.content()) { xml = in.readAllBytes(); }
             try { Heroes.parse(xml); } catch (Exception e) { throw new IllegalArgumentException("„" + f.filename() + "“ ist keine lesbare Helden-XML: " + e.getMessage()); }
+            byte[] alt = Files.readAllBytes(heroes.file(file));
+            List<String> behalten = new ArrayList<>();
+            xml = namenBehalten(alt, xml, behalten);
             Path tmp = Files.createTempFile("ersatz", ".xml");
             try { Files.write(tmp, xml); advance.probe(tmp); }
             catch (Exception e) { throw new IllegalArgumentException("Die helden.jar kann diese XML nicht laden: " + e.getMessage()); }
             finally { Files.deleteIfExists(tmp); }
-            byte[] alt = Files.readAllBytes(heroes.file(file));
             List<String> d = delta(alt, xml);
             if (d.isEmpty()) throw new IllegalArgumentException("Die hochgeladene XML hat dieselben Werte wie der Held in Heldenhort. Es gibt nichts zu ersetzen.");
+            if (!behalten.isEmpty()) d.add("• Eigene Namen beibehalten: " + String.join("; ", behalten));
             String name = App.str(Heroes.parse(alt).get("name"));
             // ältere offene Ersatz-Anfrage zu diesem Helden gilt nicht mehr
             db.exec("UPDATE approval_item SET status='überholt', comment='neuere XML hochgeladen' WHERE kind='XML' AND payload=? AND status='offen'", file);
@@ -69,6 +72,46 @@ public final class XmlErsatz {
             mail.notifyMeister("XML-Ersatz angefragt: " + name, a.get("name") + " möchte „" + name + "“ durch eine neue XML ersetzen.\n\n" + String.join("\n", d) + "\n\nFreigeben oder ablehnen unter „Freigaben“.");
             ctx.json(Map.of("ok", true, "aenderungen", d));
         });
+    }
+
+    /**
+     * Eigene Gegenstandsnamen (modallgemein/name) aus Heldenhort gehen beim Ersetzen nie verloren: Gibt es das Stück (Vorlage + Slot)
+     * in der neuen XML noch, bekommt es wieder den Namen aus Heldenhort. Weggefallene Stücke bleiben weg.
+     */
+    static byte[] namenBehalten(byte[] alt, byte[] neu, List<String> behalten) throws Exception {
+        Map<String, String> namen = new HashMap<>();
+        for (Element g : alle(held(alt), "gegenstand")) {
+            String n = Ausruestung.itemName(g);
+            if (!n.equals(g.getAttribute("name"))) namen.put(schluessel(g), n);
+        }
+        if (namen.isEmpty()) return neu;
+        var f = DocumentBuilderFactory.newInstance();
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        Document d = f.newDocumentBuilder().parse(new ByteArrayInputStream(neu));
+        Element h = (Element) d.getElementsByTagName("held").item(0);
+        for (Element g : alle(h, "gegenstand")) {
+            String soll = namen.get(schluessel(g));
+            if (soll == null || soll.equals(Ausruestung.itemName(g))) continue;
+            Element mod = null;
+            for (Node c = g.getFirstChild(); c != null; c = c.getNextSibling()) if (c instanceof Element e && e.getTagName().equals("modallgemein")) mod = e;
+            if (mod == null) { mod = d.createElement("modallgemein"); g.insertBefore(mod, g.getFirstChild()); }
+            Element n = null;
+            for (Node c = mod.getFirstChild(); c != null; c = c.getNextSibling()) if (c instanceof Element e && e.getTagName().equals("name")) n = e;
+            if (n == null) { n = d.createElement("name"); mod.appendChild(n); }
+            behalten.add(Ausruestung.itemName(g) + " → " + soll);
+            n.setAttribute("value", soll);
+        }
+        if (behalten.isEmpty()) return neu;
+        var t = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
+        t.setOutputProperty(javax.xml.transform.OutputKeys.ENCODING, "UTF-8");
+        var out = new java.io.ByteArrayOutputStream();
+        t.transform(new javax.xml.transform.dom.DOMSource(d), new javax.xml.transform.stream.StreamResult(out));
+        return out.toByteArray();
+    }
+
+    private static String schluessel(Element g) {
+        String s = g.getAttribute("slot");
+        return g.getAttribute("name") + "|" + (s.isBlank() ? "0" : s);
     }
 
     // ---------- Unterschiede ----------
