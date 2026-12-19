@@ -124,8 +124,6 @@ public final class Pdf {
 
     static final float BOGEN_MASSSTAB = 0.96f; // Platz für den nicht bedruckbaren Rand der Drucker
 
-    private static void addForm(PDDocument doc, PdfBoxGraphics2D g) throws Exception { addForm(doc, g, 1f); }
-
     /**
      * scale < 1: Seite mittig verkleinern. Der Bogen der helden.jar reicht bis ca. 2 mm an die Blattkante; Drucker lassen dort
      * 4–5 mm frei, sonst fehlen Fußzeile und rechter Rand. Bei 0,96 bleiben rundum gut 6 mm.
@@ -143,24 +141,6 @@ public final class Pdf {
         }
     }
 
-    /** Backgroundstory als Seiten (HTML wie im Editor, gesetzt von Swing). */
-    private static void appendHtml(PDDocument doc, String title, String html) throws Exception {
-        float margin = 50, width = W - 2 * margin, pageH = H - 2 * margin;
-        JEditorPane ed = new JEditorPane("text/html", "<html><body style='font-family:serif;font-size:11pt'>"
-                + "<h2>" + escape(title) + "</h2>" + html + "</body></html>");
-        ed.setSize(new Dimension((int) width, Integer.MAX_VALUE / 4));
-        int total = ed.getPreferredSize().height;
-        ed.setSize(new Dimension((int) width, total));
-        for (int y = 0; y < total; y += (int) pageH) {
-            PdfBoxGraphics2D g = new PdfBoxGraphics2D(doc, W, H);
-            g.translate(margin, margin);
-            g.setClip(0, 0, (int) width, (int) pageH);
-            g.translate(0, -y);
-            ed.print(g);
-            g.dispose();
-            addForm(doc, g);
-        }
-    }
-
-    private static String escape(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+    /** Backgroundstory/Zusatzinfos einspaltig. Nicht über Swing zeichnen: dessen Aufzählungspunkte bringen PdfBoxGraphics2D zum Abbruch („SaveCounter“). */
+    private static void appendHtml(PDDocument doc, String title, String html) throws Exception { Textsatz.append(doc, title, html, 1); }
 }
