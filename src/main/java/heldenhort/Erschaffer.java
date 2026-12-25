@@ -24,12 +24,11 @@ public final class Erschaffer {
         // Werkzeuge der Jar nur anlegen, wenn die Grundeinstellungen stehen (wie helden.Helden.main)
         l.loadClass("helden.framework.settings.Setting").getMethod("initAll").invoke(null);
         // Talent- und Zauberfabrik füllen (Spezialisierungen usw.), das passiert sonst beim ersten geladenen Helden
-        for (String n : List.of("helden.framework.B.N", "helden.framework.zauber.ZauberFabrik")) {
-            Class<?> c = l.loadClass(n);
+        for (Class<?> c : List.of(JarKlassen.finde(l, "TalentFabrik"), l.loadClass("helden.framework.zauber.ZauberFabrik"))) {
             for (Method m : c.getDeclaredMethods()) if (Modifier.isStatic(m.getModifiers()) && m.getParameterCount() == 0 && m.getReturnType() == c) {
                 m.setAccessible(true);
                 Object o = m.invoke(null);
-                if (n.endsWith("ZauberFabrik")) Creation.call(o, "getAlleZauber");
+                if (c.getSimpleName().equals("ZauberFabrik")) Creation.call(o, "getAlleZauber");
             }
         }
         EventQueue.invokeAndWait(() -> {

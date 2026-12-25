@@ -16,8 +16,11 @@ Push auf `main` baut per GitHub Actions das Image auf ghcr.io.
 - Quellen: WdH, WdS (SF, Talente, Kampftechniken), WdZ (Rituale, Wesen/Dämonen), WdG, Liber Cantiones (Zauber), Zoo-Botanica (Tier-Fähigkeiten, Bestiarium), Tractatus Contra Daemones (Dämonen samt Spielwerten). Gleiche Texte aus mehreren Büchern werden zusammengelegt. Erzeugt aus den PDFs mit `_DSA/Heldenhort-Regeln/regeltexte_erzeugen.py` (bewusst außerhalb des Repos). Buchkosten werden entfernt, Kosten kommen aus der helden.jar.
 - Meister-Text hat Vorrang vor dem Regeltext. Helden-PDF: Haken „Regelzusammenfassung anhängen“ (standardmäßig an, inkl. Zauber). Session: Knopf „Regelzusammenfassung“ (jede Regel einmal, mit Helden). Begleiter (gegenstand/Wesen im XML) als eigene Rubrik ab neuer Seite; Heroes.all() überspringt Wesen, damit Begleiterwerte nie beim Helden landen.
 
+## Zugriff auf die helden.jar
+- Die Jar verschleiert Klassennamen bei jeder Version neu (held.H, gui.E …). Solche Klassen nie per loadClass mit festem Namen, sondern über `JarKlassen.finde(loader, "Held")` = Name der Quelldatei; neue in JarKlassen.NAMEN eintragen (Selbsttest prüft alle). Konstruktoren mit Parametertypen holen, nicht `getConstructors()[0]`.
+
 ## Voraussetzungen (Heldenerstellung)
-- Jar zuerst: `Creation.bedingungsTester` (helden.framework.held.C.floatsuper = BedingungsTester); Gesamturteil MOEGLICH/UNKLAR, Einzelpunkte über den Bedingungsbaum. Nicht erfüllt → `fehlt`, gesperrt in der Auswahlliste (rot).
+- Jar zuerst: `Creation.bedingungsTester` (Klasse BedingungsTester); Gesamturteil MOEGLICH/UNKLAR, Einzelpunkte über den Bedingungsbaum. Nicht erfüllt → `fehlt`, gesperrt in der Auswahlliste (rot).
 - Kennt die Jar keine Bedingung (`ungeprueft`): `Regeln.voraussetzungen` liest „Voraussetzungen:“ aus dem Regeltext und prüft Eigenschaften und kursive SF/Vorteile.
 - Waffen: `App.waffenPruefen` – Kampftechnik nicht erlernt → roter Hinweis mit ersatzweisen Fertigkeiten aus WdS.
 

@@ -71,7 +71,7 @@ public final class Advance {
         try {
             Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
             Object h = ((List<?>) Creation.call(xp, "ladeHelden", heroes.file(file).toFile())).get(0);
-            Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(l.loadClass("helden.framework.held.H")).newInstance(h);
+            Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(JarKlassen.finde(l, "Held")).newInstance(h);
             for (String talent : talente) {
                 try { out.put(talent, String.valueOf(Creation.call(Creation.call(Creation.call(hw, "getTalent", talent), "getTalent"), "getSteigernKategorie"))); }
                 catch (Exception notActive) { }

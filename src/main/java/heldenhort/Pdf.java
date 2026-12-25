@@ -69,7 +69,7 @@ public final class Pdf {
                 Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
                 Object held = ((List<?>) Creation.call(xp, "ladeHelden", heroXml.toFile())).get(0);
                 Creation.call(l.loadClass("helden.plugin.datenxmlplugin.XMLDatenGenerator"), "genDaten", held, 3);
-                Class<?> listC = l.loadClass("helden.gui.E"); // HeldenListe: die Auswahl, aus der printHeld druckt
+                Class<?> listC = JarKlassen.finde(l, "HeldenListe"); // HeldenListe: die Auswahl, aus der printHeld druckt
                 @SuppressWarnings("unchecked")
                 JList<Object> list = (JList<Object>) listC.getConstructor(javax.swing.event.ListSelectionListener.class)
                         .newInstance((javax.swing.event.ListSelectionListener) e -> { });

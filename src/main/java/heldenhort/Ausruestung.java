@@ -59,7 +59,7 @@ public class Ausruestung {
                 l.loadClass("helden.framework.settings.Setting").getMethod("initAll").invoke(null);
                 Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
                 Object h = ((List<?>) Creation.call(xp, "ladeHelden", irgendein.toFile())).get(0);
-                Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(l.loadClass("helden.framework.held.H")).newInstance(h);
+                Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(JarKlassen.finde(l, "Held")).newInstance(h);
                 List<Map<String, Object>> out = new ArrayList<>();
                 Map<String, Object> objekte = new HashMap<>();
                 Set<String> seen = new HashSet<>();
@@ -262,9 +262,9 @@ public class Ausruestung {
         if (o == null) return w;
         synchronized (jar) {
             ClassLoader l = jar.loader();
-            String art = String.valueOf(katalogNachName.getOrDefault(name, Map.of()).get("art")), p = "helden.plugin.werteplugin.A.";
+            String art = String.valueOf(katalogNachName.getOrDefault(name, Map.of()).get("art"));
             if (art.contains("Nahkampfwaffe")) versuche(() -> {
-                Object x = huelle(l.loadClass(p + "B"), o);
+                Object x = huelle(JarKlassen.finde(l, "PluginNahkampfWaffeImpl"), o);
                 int[] tp = (int[]) Creation.call(x, "getTrefferpunkte"), kk = (int[]) Creation.call(x, "getKoerperkraftzuschlag");
                 w.put("nk_at", Creation.call(x, "getWmAT")); w.put("nk_pa", Creation.call(x, "getWmPA"));
                 w.put("nk_tp", tpText(tp));
@@ -274,19 +274,19 @@ public class Ausruestung {
                 w.put("nk_dk", dk.toString());
             });
             if (art.contains("Fernkampfwaffe")) versuche(() -> {
-                Object x = huelle(l.loadClass(p + "O0oO"), o);
+                Object x = huelle(JarKlassen.finde(l, "PluginFernkampfWaffeImpl"), o);
                 w.put("fk_tp", tpText((int[]) Creation.call(x, "getTrefferpunkte")));
                 w.put("fk_laden", Creation.call(x, "getLaden"));
                 int[] e = (int[]) Creation.call(x, "getReichweite"), m = (int[]) Creation.call(x, "getTrefferpunkteModifikation");
                 for (int i = 0; i < 5; i++) { w.put("fk_e" + i, e[i]); w.put("fk_m" + i, m[i]); }
             });
             if (art.contains("Schild") || art.contains("Parierwaffe")) versuche(() -> {
-                Object x = huelle(l.loadClass(p + (art.contains("Schild") ? "float" : "class")), o);
+                Object x = huelle(JarKlassen.finde(l, art.contains("Schild") ? "PluginSchildImpl" : "PluginParadeWaffeImpl"), o);
                 w.put("sc_at", Creation.call(x, "getWaffenModifikatorAT")); w.put("sc_pa", Creation.call(x, "getWaffenModifikatorPA"));
                 w.put("sc_bf", Creation.call(x, "getBruchfaktor")); w.put("sc_ini", Creation.call(x, "getInitiativeModifikator"));
             });
             if (art.contains("Rüstung")) versuche(() -> {
-                Object x = huelle(l.loadClass(p + "H"), o);
+                Object x = huelle(JarKlassen.finde(l, "PluginRuestungsTeilImpl"), o);
                 w.put("ru_rs", Creation.call(x, "getGesamtSchutz")); w.put("ru_be", Creation.call(x, "getGesammtBehinderung"));
                 for (var z : Map.of("kopf", "Kopf", "brust", "Brust", "ruecken", "Ruecken", "bauch", "Bauch", "linkerarm", "LinkerArm", "rechterarm", "RechterArm", "linkesbein", "LinkesBein", "rechtesbein", "RechtesBein").entrySet())
                     w.put("ru_" + z.getKey(), Creation.call(x, "get" + z.getValue() + "Schutz"));
@@ -1022,7 +1022,7 @@ public class Ausruestung {
                 Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
                 Object h = ((List<?>) Creation.call(xp, "ladeHelden", heroes.file(file).toFile())).get(0);
                 Class<?> hx = l.loadClass("helden.framework.held.persistenz.HeldXML");
-                var k = hx.getDeclaredConstructor(l.loadClass("helden.framework.held.H"), Document.class);
+                var k = hx.getDeclaredConstructor(JarKlassen.finde(l, "Held"), Document.class);
                 k.setAccessible(true);
                 Object x = k.newInstance(h, d);
                 for (var m : hx.getDeclaredMethods())

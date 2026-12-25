@@ -453,6 +453,7 @@ public final class Creation {
         ClassLoader old = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(l);
         try {
+            for (String k : JarKlassen.NAMEN) JarKlassen.finde(l, k); // auch was sonst still ausfiele (Werte der Gegenstände, Voraussetzungen, PDF)
             l.loadClass("helden.framework.settings.Setting").getMethod("initAll").invoke(null);
             Map<String, Object> in = new LinkedHashMap<>(Map.of("name", "Selbsttest", "geschlecht", "männlich"));
             List<Object> answers = new ArrayList<>();
@@ -507,7 +508,7 @@ public final class Creation {
                 Files.writeString(tf, xml);
                 Object xp = l.loadClass("helden.framework.held.persistenz.XMLPersistierer").getConstructor().newInstance();
                 Object h = ((List<?>) call(xp, "ladeHelden", tf.toFile())).get(0);
-                Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(l.loadClass("helden.framework.held.H")).newInstance(h);
+                Object hw = l.loadClass("helden.plugin.datenplugin.impl.DatenPluginHeldenWerkzeugImpl").getConstructor(JarKlassen.finde(l, "Held")).newInstance(h);
                 org.w3c.dom.Element t1 = null;
                 for (org.w3c.dom.Element t : Heroes.all(parse(xml).getDocumentElement(), "talent")) if (t.hasAttribute("value")) { t1 = t; break; }
                 if (t1 == null) throw new IllegalStateException("Kein Talent im Testhelden");
@@ -642,13 +643,13 @@ public final class Creation {
     /** Prüfer der helden.jar für Voraussetzungen, gebunden an den Helden im Werkzeug; null, wenn die Jar ihn nicht (mehr) hat. */
     static Object bedingungsTester(ClassLoader l, Object hew) {
         try {
-            Class<?> heldC = l.loadClass("helden.framework.held.o0oO");
+            Class<?> heldC = JarKlassen.finde(l, "HeldImpl");
             Object held = null;
             for (Class<?> c = hew.getClass(); c != null && held == null; c = c.getSuperclass())
                 for (Method m : c.getDeclaredMethods())
                     if (m.getParameterCount() == 0 && heldC.isAssignableFrom(m.getReturnType())) { m.setAccessible(true); held = m.invoke(hew); if (held != null) break; }
             if (held == null) return null;
-            return l.loadClass("helden.framework.held.C.floatsuper").getConstructor(heldC).newInstance(held);
+            return JarKlassen.finde(l, "BedingungsTester").getConstructor(heldC).newInstance(held);
         } catch (Throwable e) { System.err.println("Voraussetzungs-Prüfer nicht verfügbar: " + e); return null; }
     }
 
@@ -763,7 +764,10 @@ public final class Creation {
         try {
             Files.writeString(f, xml);
             Object hew = newHew(l);
-            Object ld = l.loadClass(W + "Laden").getConstructors()[0].newInstance(hew, f.toString());
+            Class<?> lc = l.loadClass(W + "Laden");
+            Object ld;
+            try { ld = lc.getConstructor(hew.getClass(), java.io.File.class).newInstance(hew, f.toFile()); } // ab 5.6.1, dort ist der String der XML-Text
+            catch (NoSuchMethodException alt) { ld = lc.getConstructor(hew.getClass(), String.class).newInstance(hew, f.toString()); } // bis 5.6.0: Pfad
             if ((Boolean) call(ld, "isLadeFehler")) throw new IllegalArgumentException("Die helden.jar kann diesen Entwurf nicht laden. Bitte einen neuen Helden anlegen oder dem Meister Bescheid geben.");
             Class<?> ph = l.loadClass(W + "HEW2$PHASEN");
             for (Field fd : hew.getClass().getFields()) if (fd.getType() == ph) for (Object c : ph.getEnumConstants()) if (c.toString().equals("Haupt")) fd.set(hew, c);
@@ -781,7 +785,7 @@ public final class Creation {
     }
 
     private static Object eigenschaft(ClassLoader l, String name) throws Exception {
-        Class<?> c = l.loadClass("helden.framework.B.new");
+        Class<?> c = JarKlassen.finde(l, "Eigenschaft");
         for (Field f : c.getFields()) if (f.getType() == c && Modifier.isStatic(f.getModifiers())) { Object o = f.get(null); if (o.toString().equals(name)) return o; }
         throw new IllegalArgumentException("Eigenschaft unbekannt: " + name);
     }
